@@ -1,0 +1,7 @@
+{
+  "mode": 0,
+  "check_interval": 2,
+  "cpuset_name": "AppOpt",
+  "config_file": "/data/adb/modules/ProcessGreat/applist.conf",
+  "web_enable": true
+}

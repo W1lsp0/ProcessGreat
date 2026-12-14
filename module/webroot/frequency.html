@@ -1,0 +1,2851 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <title>ProcessGreat · 动态限频</title>
+    <style>
+        :root {
+            --P: #ea580c; --PD: #c2410c; --S: #0d9488;
+            --bg: #f8fafc; --sf: #ffffff; --sf2: #f1f5f9; --sf3: #e2e8f0;
+            --fg: #0f172a; --fg2: #334155; --dim: #64748b;
+            --ok: #10b981; --warn: #f59e0b; --err: #ef4444;
+            --r: 16px; --rs: 10px;
+            --shadow-sm: 0 2px 6px rgba(0,0,0,0.06); --shadow-md: 0 4px 16px rgba(0,0,0,0.04);
+            --border-glass: rgba(0,0,0,0.05); --bg-glass: rgba(255, 255, 255, 0.85);
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --P: #fb923c; --PD: #ea580c; --S: #14b8a6;
+                --bg: #0f172a; --sf: #1e293b; --sf2: #334155; --sf3: #475569;
+                --fg: #f8fafc; --fg2: #cbd5e1; --dim: #94a3b8;
+                --shadow-sm: 0 2px 6px rgba(0,0,0,0.3); --shadow-md: 0 4px 16px rgba(0,0,0,0.3);
+                --border-glass: rgba(255,255,255,0.05); --bg-glass: rgba(30, 41, 59, 0.85);
+            }
+            .tabs { background: rgba(0,0,0,0.2) !important; }
+            .hlp { background: var(--sf2) !important; border-color: var(--sf3) !important; }
+            .fslot:active { background: var(--sf3) !important; }
+            #dbgbox { background: #450a0a !important; border-color: #7f1d1d !important; color: #fca5a5 !important; }
+            .tag.t-game { background: rgba(245,158,11,0.15) !important; color: #fbbf24 !important; }
+            .tag.t-custom { background: rgba(139, 92, 246, 0.15) !important; color: #8b5cf6 !important; }
+            .tag.t-sys { background: rgba(148,163,184,0.15) !important; color: #94a3b8 !important; }
+            .tag.t-user { background: rgba(79,70,229,0.1) !important; color: #4f46e5 !important; }
+            .modal { box-shadow: 0 -10px 30px rgba(0,0,0,0.4) !important; }
+            .log-box { background: var(--sf2) !important; border-color: var(--sf3) !important; }
+            input, select, .g-input { background: var(--sf2) !important; color: var(--fg) !important; border-color: var(--sf3) !important; }
+            .modal input, .modal select { background: #0f172a !important; color: #ffffff !important; border: 1px solid var(--P) !important; font-size: 15px !important; -webkit-text-fill-color: #ffffff !important; }
+            .custom-sel-options { box-shadow: 0 8px 20px rgba(0,0,0,0.4) !important; }
+            .custom-sel-options.drop-up { box-shadow: 0 -8px 20px rgba(0,0,0,0.4) !important; }
+            .custom-sel-trigger:active { background: var(--sf3) !important; }
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; margin: 0; padding: 0; }
+        body { background: var(--bg); color: var(--fg); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, sans-serif; font-size: 14px; overflow-x: hidden; transition: background 0.3s, color 0.3s; }
+        ::-webkit-scrollbar { width: 5px; height: 5px; }
+        ::-webkit-scrollbar-thumb { background: var(--dim); border-radius: 5px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        .hdr { background: var(--bg-glass); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); z-index: 100; padding: 16px 16px 0; position: sticky; top: 0; box-shadow: var(--shadow-md); border-bottom: 1px solid var(--border-glass); transition: background 0.3s; }
+        .hdr-top { align-items: center; gap: 10px; margin-bottom: 14px; display: flex; }
+        
+        .dot { background: var(--dim); border-radius: 50%; flex-shrink: 0; width: 10px; height: 10px; transition: all .3s; }
+        .dot.ok { background: var(--ok);  }
+        .dot.err { background: var(--err);  }
+        .dot.warn { background: var(--warn);  }
+        .tabs { display: flex; background: rgba(0,0,0,0.04); border-radius: 12px; padding: 4px; margin-bottom: 16px; overflow-x: auto; }
+        .tabs::-webkit-scrollbar { display: none; }
+        .tab { text-align: center; color: var(--dim); cursor: pointer; user-select: none; flex: 1; padding: 10px 2px; font-size: 12px; font-weight: 700; border-radius: 8px; transition: all .2s; white-space: nowrap; }
+        .tab.active { color: var(--P); background: var(--sf); box-shadow: var(--shadow-sm); }
+        .tbdg { background: var(--P); color: #fff; border-radius: 10px; justify-content: center; align-items: center; min-width: 18px; margin-left: 4px; padding: 2px 6px; font-size: 10px; display: inline-flex; font-weight: bold; }
+        .page { padding: 16px 16px 120px; display: none; animation: fadeIn .25s ease-out; }
+        .page.active { display: block; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+        .srch { margin-bottom: 12px; position: relative; }
+        .srch input { background: var(--sf); border: 1px solid var(--sf3); border-radius: var(--rs); width: 100%; color: var(--fg); outline: none; padding: 12px 12px 12px 38px; font-size: 14px; transition: all .2s; }
+        .srch input:focus { border-color: var(--P); }
+        .srch-ic { color: var(--dim); pointer-events: none; position: absolute; top: 50%; left: 14px; transform: translateY(-50%); font-size: 15px; }
+        .chips-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; width: 100%; align-items: stretch; }
+        .chips-row .chip, .chips-row .btn { flex: 1 1 auto; min-width: 65px; padding: 8px 4px; font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-radius: 8px; border: 1px solid var(--sf3); background: var(--sf); color: var(--dim); transition: all .15s; cursor: pointer; user-select: none; }
+        .chips-row .chip.active { border-color: var(--P); color: var(--P); background: rgba(234, 88, 12, 0.08); box-shadow: 0 2px 4px rgba(234, 88, 12, 0.1); }
+        .chips-row .chip:active, .chips-row .btn:active { transform: scale(0.95); opacity: 0.9; }
+        .btn { border: none; font-weight: 600; transition: all .15s; display: inline-flex; justify-content: center; align-items: center; gap: 6px; border-radius: var(--rs); cursor: pointer; }
+        .bp { background: linear-gradient(135deg, var(--PD), var(--P)); color: #fff; } 
+        .bs { background: var(--sf); color: var(--fg2); border: 1px solid var(--sf3); }
+        /* v14.1：.chips-row .btn 会覆盖 .bp 底色，导致档位选中后按钮不变色 —— 补高优先级规则 */
+        .chips-row .btn.bp { background: linear-gradient(135deg, var(--PD), var(--P)); color: #fff; border: 1px solid var(--PD); }
+        .chips-row .btn.tier-on { background: linear-gradient(135deg, var(--ok), #059669); color: #fff; border: 1px solid var(--ok); box-shadow: 0 0 0 2px rgba(16,185,129,0.25); }
+        .bok { color: #fff; background: linear-gradient(135deg, var(--ok), #059669); }
+        .berr { color: #fff; background: linear-gradient(135deg, var(--err), #dc2626); }
+        .bwarn {background:var(--tint);color:var(--P)}
+        .bsm { padding: 6px 12px; font-size: 12px; }
+        .bxs { padding: 4px 10px; font-size: 11px; }
+        .btn:disabled { opacity: 0.5; pointer-events: none; box-shadow: none; }
+        .g-input, select.g-input { background: var(--sf); border: 1px solid var(--sf3); border-radius: var(--rs); padding: 10px 12px; color: var(--fg); font-size: 15px; font-weight: 800; outline: none; transition: all .2s; width: 100%; box-sizing: border-box; }
+        .g-input:focus, select.g-input:focus { border-color: var(--P); }
+        .card { background: var(--sf); border-radius: var(--r); margin-bottom: 12px; padding: 16px; border: 1px solid var(--sf3); transition: all 0.3s; }
+        .card-title { color: var(--dim); text-transform: uppercase; letter-spacing: 1px; margin-bottom: 14px; font-size: 12px; font-weight: 800; }
+        .irow { border-bottom: 1px solid var(--sf3); justify-content: space-between; align-items: center; padding: 10px 0; font-size: 14px; display: flex; }
+        .irow:last-child { border-bottom: none; }
+        .ilabel { color: var(--fg2); font-weight: 600; }
+        .ival { color: var(--fg); text-align: right; word-break: break-all; max-width: 65%; font-weight: 700; }
+        .ival.ok { color: var(--ok); } .ival.warn { color: var(--warn); } .ival.err { color: var(--err); } .ival.theme { color: var(--P); }
+        .ok-card { border-color: var(--ok); background: rgba(16, 185, 129, 0.05); color: var(--ok); }
+        .warn-card { border-color: var(--warn); background: rgba(245, 158, 11, 0.05); color: var(--warn); }
+        .err-card { border-color: var(--err); background: rgba(239, 68, 68, 0.05); color: var(--err); }
+        .alist { flex-direction: column; gap: 10px; display: flex; }
+        .aitem { background: var(--sf); border-radius: var(--r); cursor: pointer; border: 1px solid var(--sf3); flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; transition: all .2s; display: flex; }
+        .aitem.sel { border-color: var(--P); background: rgba(234, 88, 12, 0.04); }
+        .achk { border: 2px solid var(--dim); background: var(--sf); border-radius: 6px; flex-shrink: 0; justify-content: center; align-items: center; width: 22px; height: 22px; display: flex; transition: all 0.2s;}
+        .aitem.sel .achk { background: var(--P); border-color: var(--P); }
+        .achkm { color: #fff; font-size: 14px; font-weight: 700; display: none; }
+        .aitem.sel .achkm { display: block; }
+        .aico { background: var(--sf2); border-radius: 10px; flex-shrink: 0; justify-content: center; align-items: center; width: 42px; height: 42px; font-size: 18px; display: flex; font-weight: 800; color: #fff; }
+        .ainf { flex: 1; min-width: 0; }
+        .aname { color: var(--fg); white-space: nowrap; text-overflow: ellipsis; font-size: 15px; font-weight: 700; overflow: hidden; }
+        .apkg { color: var(--dim); white-space: nowrap; text-overflow: ellipsis; margin-top: 2px; font-size: 11px; overflow: hidden; font-family: monospace; }
+        .atags { flex-wrap: wrap; gap: 6px; margin-top: 6px; display: flex; }
+        .tag { border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: 800; display: inline-block; }
+        .t-game { color: #b45309; background: rgba(245, 158, 11, 0.15); }
+        .t-custom { color: #8b5cf6; background: rgba(139, 92, 246, 0.15); }
+        .t-sys { color: #64748b; background: rgba(148,163,184,0.15); }
+        .t-user { color: #4f46e5; background: rgba(79,70,229,0.1); }
+        .game-item { display: flex; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--sf3); background: var(--sf); border-radius: var(--r); margin-bottom: 10px; transition: all 0.2s; }
+        .game-item:last-child { margin-bottom: 0; }
+        .fslot { padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; border: 1px solid var(--sf3); background: var(--sf); color: var(--fg2); transition: all .2s; user-select: none; margin: 4px; display: inline-block; text-align: center; }
+        .fslot:active { transform: scale(0.95); }
+        .fslot.sel { border-color: var(--P); background: rgba(234, 88, 12, 0.08); color: var(--P); }
+        .fslot.cur { border-color: var(--ok); background: rgba(16, 185, 129, 0.1); color: var(--ok); }
+/* v14.1：已生效（✓）磁贴允许二次选中 —— 选中态优先于生效态显示 */
+.fslot.cur.sel { border-color: var(--P); background: rgba(234, 88, 12, 0.10); color: var(--P); box-shadow: inset 0 0 0 2px var(--P); }
+.fslot.cur.sel::after { content: ' 已选'; font-size: 10px; }
+        .hlp { background: var(--sf2); border-radius: var(--rs); color: var(--fg2); margin-bottom: 12px; padding: 14px; font-size: 13px; line-height: 1.7; border: 1px solid var(--sf3); }
+        .hlp b { color: var(--fg); font-weight: 700; }
+        .log-box { background: #0f172a; border-radius: var(--rs); padding: 14px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; color: #cbd5e1; max-height: 60vh; overflow-y: auto; white-space: pre-wrap; word-break: break-all; border: 1px solid #1e293b; line-height: 1.6; }
+        .ldg { flex-direction: column; align-items: center; gap: 16px; padding: 60px 0; display: flex; }
+        .spin { border: 3px solid var(--sf3); border-top-color: var(--P); border-radius: 50%; width: 40px; height: 40px; animation: spin .8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .empty { text-align: center; color: var(--dim); padding: 60px 16px; }
+        .empty-ic { margin-bottom: 16px; font-size: 54px; opacity: 0.6; }
+        .bbar { background: var(--bg-glass); backdrop-filter: blur(10px); border-top: 1px solid var(--border-glass); z-index: 150; align-items: center; gap: 8px; padding: 12px 16px; transition: transform .3s; display: flex; position: fixed; bottom: 0; left: 0; right: 0; transform: translateY(100%); box-shadow: var(--shadow-md); }
+        .bbar.show { transform: translateY(0); }
+        .bbar .btn { flex: 1; padding: 10px 4px; font-size: 12px; }
+        .binfo { color: var(--fg); white-space: nowrap; flex-shrink: 0; font-size: 13px; font-weight: 800; width: 45px; text-align: center; }
+        .toast { color: #fff; border-radius: 30px; z-index: 500; opacity: 0; pointer-events: none; text-align: center; background: var(--fg2); width: max-content; max-width: 95vw; padding: 12px 20px; font-size: clamp(12px, 3.5vw, 14px); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: all .3s; position: fixed; bottom: 80px; left: 50%; transform: translate(-50%) translateY(20px); box-shadow: 0 10px 25px rgba(0,0,0,0.15); }
+        .toast.show { opacity: 1; transform: translate(-50%) translateY(0); }
+        .toast.ok { background: var(--ok); }
+        .toast.fail { background: var(--err); }
+        .toast.tip { background: var(--P); }
+        .mov { z-index: 1000; background: rgba(15, 23, 42, 0.4); backdrop-filter: blur(4px); justify-content: center; align-items: flex-end; display: none; position: fixed; inset: 0; }
+        .mov.open { display: flex; animation: fadeInBg .2s; }
+        @keyframes fadeInBg { from { opacity: 0; } to { opacity: 1; } }
+        .modal { background: var(--sf); border-radius: 20px 20px 0 0; width: 100%; max-width: 520px; max-height: 90vh; padding: 24px 20px 40px; overflow-y: auto; text-align: left; box-shadow: 0 -10px 30px rgba(0,0,0,0.1); position: relative; }
+        .mtitle { color: var(--fg); margin-bottom: 8px; font-size: 18px; font-weight: 800; text-align: center; }
+        .msub { color: var(--dim); margin-bottom: 20px; font-size: 13px; line-height: 1.5; text-align: center; }
+        .fld { margin-bottom: 16px; }
+        .fld label { color: var(--fg2); margin-bottom: 8px; font-size: 13px; font-weight: 700; display: block; }
+        .mbtns { gap: 12px; display: flex; margin-top: 24px; }
+        .mbtns .btn { flex: 1; padding: 14px; font-size: 14px; border-radius: var(--rs); }
+        #dbgbox { color:#ef4444; white-space:pre-wrap; background:#fee2e2; border:1px solid #fca5a5; border-radius:10px; max-height:120px; margin-bottom:12px; padding:12px; font-family:monospace; font-size:11px; display:none; overflow-y:auto; }
+        .custom-sel { position: relative; user-select: none; }
+        .custom-sel-trigger { display: flex; justify-content: space-between; align-items: center; background: var(--sf); border: 1px solid var(--sf3); border-radius: var(--rs); padding: 12px; font-size: 15px; color: var(--fg); cursor: pointer; transition: all 0.15s; font-weight: 800; }
+        .custom-sel-trigger:active { transform: scale(0.98); background: var(--sf2); }
+        .cst-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .cst-arrow { font-size: 10px; color: var(--dim); margin-left: 8px; flex-shrink: 0; }
+        .custom-sel-options { position: absolute; top: calc(100% + 6px); left: 0; right: 0; background: var(--sf); border: 1px solid var(--sf3); border-radius: 12px; z-index: 300; box-shadow: 0 8px 20px rgba(0,0,0,0.12); max-height: 220px; overflow-y: auto; display: none; flex-direction: column; padding: 4px; }
+        .custom-sel-options.open { display: flex; animation: fadeIn .15s; }
+        .custom-sel-options.drop-up { top: auto; bottom: calc(100% + 6px); box-shadow: 0 -8px 20px rgba(0,0,0,0.12); }
+        .custom-sel-opt { padding: 10px 12px; font-size: 14px; font-weight: 600; color: var(--fg2); cursor: pointer; border-radius: 8px; transition: all 0.15s; margin-bottom: 2px;}
+        .custom-sel-opt:last-child { margin-bottom: 0; }
+        .custom-sel-opt:hover, .custom-sel-opt:active { background: rgba(234, 88, 12, 0.08); color: var(--P); }
+    </style>
+<link rel="stylesheet" href="processgreat.css">
+</head>
+<body class="pg-frequency">
+<div id="pg-alert" hidden></div>
+<header class="hdr">
+    <div class="hdr-top">
+      <svg class="pg-logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="currentColor"/><path fill="none" stroke="white" stroke-width="3.2" stroke-linecap="round" d="M8 22V10m6 15V7h5a6 6 0 1 1 0 12h-1"/></svg>
+      <h1>ProcessGreat</h1><span class="pg-connection"><i class="dot" id="dot"></i><span>检测中</span></span>
+      <button class="pg-refresh" type="button" aria-label="刷新" onclick="refreshAll()"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-14-4M4 13a8 8 0 0 0 14 4"/></svg></button>
+    </div>
+    <nav class="pg-switch" aria-label="功能切换"><a href="index.html"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/></svg>线程优化</a><a href="frequency.html" aria-current="page"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>动态限频</a></nav>
+ </header>
+ <nav class="tabs" aria-label="页面"><button class="tab active" id="tab-apps" onclick="switchTab('apps')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3m4 0h9M4 16h9m4 0h3M7 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>调度器</button><button class="tab" id="tab-freq" onclick="switchTab('freq')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>全局限频</button><button class="tab" id="tab-games" onclick="switchTab('games')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h8q4 0 5 6t-1 7q-1 1-5-3H9q-4 4-5 3-2-1-1-7t5-6zM6 11h4m-2-2v4m7-1h.1m2-2h.1"/></svg>白名单</button><button class="tab" id="tab-custom" onclick="switchTab('custom')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.9 5.9 6.6 1-4.8 4.6 1.2 6.5-5.9-3.1L6.1 21l1.2-6.5-4.8-4.6 6.6-1z"/></svg>自定义</button><button class="tab" id="tab-status" onclick="switchTab('status')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>状态</button></nav>
+ <span hidden id="bdg-games"></span><span hidden id="bdg-custom"></span>
+<div class="page active" id="page-apps">
+  <h2>调度器</h2>
+  <div id="sched-info" class="card" style="padding:12px 14px;font-weight:700;font-size:13px;">调度器探测中...</div>
+  <div id="sched-current" class="card ok-card" style="text-align:center;padding:14px;font-weight:800;">当前状态：读取中...</div>
+  <div id="sched-container"><div class="ldg"><div class="spin"></div><p>正在读取调度参数...</p></div></div>
+  <div id="appListContainer" style="display:none"></div>
+  <span id="bdg-apps" style="display:none">-</span>
+</div>
+
+
+
+<div class="page" id="page-freq">
+  <h2>全局限频</h2><div class="card" id="tier-status-card">
+    <div class="card-title">已配置的频率上限</div>
+    <div id="tier-status-body" style="font-size:13px;font-weight:700;line-height:1.9;">档位信息读取中...</div>
+  </div>
+  <div class="card" id="tier-card">
+    <div class="card-title">快速切换档位</div>
+    <span id="tier-plat" style="color:var(--P);font-weight:700;font-size:12px;display:inline-block;margin-bottom:10px;">本机平台：检测中...</span>
+    <div style="font-size:12px;color:var(--fg2);font-weight:700;margin:2px 0 6px;">日常应用</div>
+    <div class="chips-row" style="margin-bottom:12px;">
+      <button class="btn bs" id="tier-day-powersave" onclick="applyDefaultTier('day','powersave')">省电</button>
+      <button class="btn bs" id="tier-day-balance" onclick="applyDefaultTier('day','balance')">均衡</button>
+      <button class="btn bs" id="tier-day-performance" onclick="applyDefaultTier('day','performance')">性能</button>
+      <button class="btn bs" id="tier-day-fast" onclick="applyDefaultTier('day','fast')">极速</button>
+    </div>
+    <div style="font-size:12px;color:var(--fg2);font-weight:700;margin:2px 0 6px;">白名单游戏</div>
+    <div class="chips-row" style="margin-bottom:0;">
+      <button class="btn bs" id="tier-game-powersave" onclick="applyDefaultTier('game','powersave')">省电</button>
+      <button class="btn bs" id="tier-game-balance" onclick="applyDefaultTier('game','balance')">均衡</button>
+      <button class="btn bs" id="tier-game-performance" onclick="applyDefaultTier('game','performance')">性能</button>
+      <button class="btn bs" id="tier-game-fast" onclick="applyDefaultTier('game','fast')">极速</button>
+      <button class="btn bs" id="tier-game-reset" onclick="resetGameTier()">恢复原厂（无限制）</button>
+    </div>
+    <!-- v14.1：游戏白名单档 GPU 上限（独立控制，选择即生效，默认不限制） -->
+    <div style="font-size:12px;color:var(--fg2);font-weight:700;margin:2px 0 6px;">游戏白名单档 GPU 上限</div>
+    <div class="chips-row" style="margin-bottom:0;">
+      <select id="game-gpu-select" onchange="applyGameGpuLimit(this.value)" style="flex:1 1 auto;width:100%;padding:8px 10px;font-size:12px;font-weight:600;border-radius:8px;border:1px solid var(--sf3);background:var(--sf);color:var(--fg);"></select>
+    </div>
+  </div>
+
+  <div class="hlp">每个集群一个频率数列，100%保留原生调度逻辑。<br><b>点选 1 个磁贴＝仅设最高频率，最低一律「无限制」</b>；<b>点选 2 个＝数值小的为最低频率、数值大的为最高频率</b>；再次点击已选磁贴＝取消该磁贴。<br><span style="color:var(--ok)">绿色 ✓</span> 为该集群当前生效值，<span style="color:var(--P)">主题色</span> 为本次选中值。<br>写入顺序为先最高后最低；最低高于最高时以最高为准。<br>GPU 仅设最高频率。<br>修改即时生效并同步到后台服务，重启后依然生效。</div>
+
+  <div id="freq-container">
+      <div class="ldg"><div class="spin"></div><p>正在动态读取CPU核心集群...</p></div>
+  </div>
+
+  <div style="display:flex;gap:12px;margin-top:16px">
+    <button class="btn bs" style="flex:1; padding: 14px;" id="reset-freq-btn" onclick="cancelFreq()">重置</button>
+    <button class="btn bp" style="flex:2; padding: 14px;" id="apply-freq-btn" onclick="applyFreq()" disabled>应用并永久保存</button>
+  </div>
+</div>
+
+<div class="page" id="page-games">
+  <div class="hlp">白名单内的游戏 <b>打开时自动应用「游戏白名单档」</b>（未设置游戏白名单档时完全解除限频、恢复原生全频率范围），退出后自动恢复日常限频。<br>游戏白名单档数值在全局限频页的「一键默认档位 → 游戏白名单档」中设置，本页仅展示当前档位，不提供手动添加。<br><b>注：同一应用不能同时存在于白名单和自定义限频中</b></div>
+  <div class="card">
+    <div class="card-title">当前状态</div>
+    <div id="game-tier-status" style="font-size:12px;color:var(--fg2);font-weight:700;line-height:1.9;">读取中...</div>
+  </div>
+  <div class="card">
+    <div class="card-title">从已安装应用中选择（可多选后点下方按钮）</div>
+    <div class="srch" style="margin-bottom:8px;">
+      <span class="srch-ic"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg></span>
+      <input type="text" id="game-picker-search" placeholder="搜索应用名或包名..." oninput="renderPicker('game')">
+    </div>
+    <div id="game-picker-list" style="max-height:300px;overflow-y:auto;"></div>
+    <div class="chips-row" style="margin-top:10px;margin-bottom:0;">
+      <button class="btn bp" style="flex:2;" onclick="pickerCommit('game')">加入白名单</button>
+      <button class="btn bs" onclick="pickerClear('game')">取消选择</button>
+    </div>
+  </div>
+  <div class="srch">
+    <span class="srch-ic"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg></span>
+    <input type="text" id="game-search" placeholder="搜索应用名或包名..." oninput="renderGameList()">
+  </div>
+  <div class="chips-row">
+    <button class="btn berr" onclick="clearGameList()">清空白名单</button>
+  </div>
+  <div class="card">
+    <div class="card-title">已添加白名单 <span id="bdg-games-inner" style="color:var(--P)">0 个</span></div>
+    <div id="game-list-container" style="max-height:420px;overflow-y:auto;"><div class="ldg"><div class="spin"></div></div></div>
+    
+  </div>
+</div>
+
+<div class="page" id="page-custom">
+  <div class="hlp">可为应用<b>单独设置专属的频率上限</b>，打开时自动应用，退出恢复日常限频。<br>格式严格遵循：<b>包名 集群0_MAX 集群1_MAX 集群2_MAX 集群3_MAX GPU_MAX #注释</b><br>参数填0表示该项不额外限制（跟随日常限频），集群数量不足时多余参数填0即可。<br><b>注：同一应用不能同时存在于白名单和自定义限频中</b></div>
+  <div class="card">
+    <div class="card-title">从已安装应用中选择（可多选后点下方按钮）</div>
+    <div class="srch" style="margin-bottom:8px;">
+      <span class="srch-ic"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg></span>
+      <input type="text" id="custom-picker-search" placeholder="搜索应用名或包名..." oninput="renderPicker('custom')">
+    </div>
+    <div id="custom-picker-list" style="max-height:300px;overflow-y:auto;"></div>
+    <div class="chips-row" style="margin-top:10px;margin-bottom:0;">
+      <button class="btn bp" style="flex:2;" onclick="pickerCommit('custom')">配置自定义限频</button>
+      <button class="btn bs" onclick="pickerClear('custom')">取消选择</button>
+    </div>
+  </div>
+  <div class="chips-row">
+    <button class="btn berr" onclick="clearCustomList()">清空列表</button>
+  </div>
+  <div class="card">
+    <div class="card-title">已设置自定义限频 <span id="bdg-custom-inner" style="color:var(--P)">0 个</span></div>
+    <div id="custom-list-container"><div class="ldg"><div class="spin"></div></div></div>
+  </div>
+</div>
+
+<div class="page" id="page-status">
+  <div class="card" id="final-status-container" style="text-align: center; padding: 20px;">
+      <div style="font-size: 16px; font-weight: 800;" id="info-final-status">检测中...</div>
+  </div>
+  <div class="card">
+    <div class="card-title">【1】模块基础信息</div>
+    <div class="irow"><span class="ilabel">模块名称</span><span class="ival">ProcessGreat</span></div>
+    <div class="irow"><span class="ilabel">模块版本</span><span class="ival">v1.0.0-preview.2</span></div>
+    <div class="irow"><span class="ilabel">模块作者</span><span class="ival">W1lsp0</span></div>
+    <div class="irow"><span class="ilabel">模块目录</span><span class="ival">/data/adb/modules/ProcessGreat</span></div>
+  </div>
+  <div class="card">
+    <div class="card-title">【2】后台服务与配置状态</div>
+    <div class="irow"><span class="ilabel">后台服务</span><span class="ival" id="info-proc">-</span></div>
+    <div class="irow"><span class="ilabel">配置文件完整性</span><span class="ival" id="info-conf">-</span></div>
+    <div class="irow"><span class="ilabel">当前运行模式</span><span class="ival" id="info-mode">-</span></div>
+    <div class="irow"><span class="ilabel">前台触发应用</span><span class="ival" id="info-top-pkg">-</span></div>
+  </div>
+  
+  <div class="card">
+    <div class="card-title">【3】CPU集群限频校验（目标 VS 实际）</div>
+    <div id="status-tier-container" style="font-size:13px;font-weight:700;line-height:1.9;margin-bottom:10px;border-bottom:1px dashed var(--sf3);padding-bottom:8px;">档位信息读取中...</div>
+    <div id="status-cpu-container">
+        <div class="ldg" style="padding: 20px;"><div class="spin"></div></div>
+    </div>
+  </div>
+  
+  <div class="card">
+    <div class="card-title">【4】GPU 限频校验</div>
+    <div class="irow"><span class="ilabel">GPU 目标最大频率</span><span class="ival" id="info-gpu-target">-</span></div>
+    <div class="irow"><span class="ilabel">GPU 实际最大频率</span><span class="ival" id="info-gpu-cur">-</span></div>
+    <div class="irow"><span class="ilabel">游戏白名单档 GPU 上限</span><span class="ival ok" id="info-gpu-game-limit">-</span></div>
+  </div>
+  
+  <div class="card">
+    <div class="card-title">【5】调度参数校验（目标 VS 实际）</div>
+    <div id="status-sched-container">
+        <div class="ldg" style="padding: 20px;"><div class="spin"></div></div>
+    </div>
+  </div>
+  
+  <div class="card">
+    <div class="card-title">快速操作</div>
+    <div class="chips-row" style="margin-bottom:0">
+      <button class="btn bs" onclick="applyNormal()">强制日常限频</button>
+      <button class="btn bs" onclick="applyUnlock()">强制解除限频</button>
+      <button class="btn bs" onclick="checkStatus()">刷新校验</button>
+    </div>
+  </div>
+  <div class="chips-row" style="margin-top:12px;">
+      <button class="btn bs" onclick="switchTab('log')">📄 查看运行日志</button>
+  </div>
+</div>
+
+<div class="page" id="page-log">
+  <div class="hlp">日志文件最大10MB，超出自动清空，仅记录核心操作与状态切换</div>
+  <div class="chips-row">
+    <button class="btn bs" onclick="loadLog()">↻ 刷新日志</button>
+    <button class="btn berr" onclick="clearLog()">清空日志</button>
+  </div>
+  <div class="log-box" id="log-box">加载中...</div>
+</div>
+
+<div class="bbar" id="bbar">
+  <span class="binfo" id="binfo">已选 0</span>
+  <button class="btn bp" onclick="batchAddGame()">加入白名单</button>
+  <button class="btn bwarn" onclick="batchAddCustom()">加入自定义</button>
+  <button class="btn berr" onclick="batchRemoveAll()">移除配置</button>
+</div>
+
+<div class="mov" id="customDialogModal" onclick="closeCustomDialog(event)">
+  <div class="modal" style="max-width: 320px; text-align: center;">
+    <div class="mtitle" id="cdTitle"></div>
+    <div class="msub" id="cdMsg"></div>
+    <div class="mbtns">
+      <button class="btn bs" id="cdCancelBtn">取消</button>
+      <button class="btn bp" id="cdConfirmBtn">确认</button>
+    </div>
+  </div>
+</div>
+
+<div class="mov" id="customFreqModal" onclick="if(event.target.id==='customFreqModal') closeCustomModal()">
+  <div class="modal">
+    <div class="mtitle" id="cmTitle">添加自定义限频</div>
+    <div class="msub">下拉框已动态读取硬件支持的频率档位<br>选择 0 表示该项不额外限制（跟随日常限频）</div>
+    
+    <div class="fld">
+      <label>应用包名 (必填)</label>
+      <input type="text" class="g-input" id="cmPkg" placeholder="例如 com.miHoYo.Yuanshen">
+    </div>
+    <div class="fld">
+      <label>备注注释 (可选)</label>
+      <input type="text" class="g-input" id="cmComment" placeholder="例如 原神满血版">
+    </div>
+    
+    <div id="cmClustersContainer"></div>
+    
+    <div class="mbtns">
+      <button class="btn bs" onclick="closeCustomModal()">取消</button>
+      <button class="btn bp" onclick="saveCustomFreq()">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" role="status" id="toast"></div>
+
+<script>
+// ==================== 模块核心常量（100%匹配文档）====================
+const MODDIR = '/data/adb/modules/ProcessGreat';
+const CONF_PATH = MODDIR + '/module.conf';
+const HW_CONF_PATH = MODDIR + '/hardware_freqs.conf';
+const GAME_CONF_PATH = MODDIR + '/game_list.conf';
+const GAME_CLEAN_PATH = MODDIR + '/game_list_clean.conf';
+const CUSTOM_CONF_PATH = MODDIR + '/game_custom.conf';
+const STATE_FILE_PATH = MODDIR + '/current_state';
+// v14.1：后台服务在游戏模式下写入的“当前触发应用”（用于白名单页状态卡显示触发应用）
+const CURRENT_GAME_PKG_PATH = MODDIR + '/current_game_pkg';
+const LOG_FILE_PATH = MODDIR + '/运行日志.log';
+const LOCK_FILE_PATH = MODDIR + '/config_update.lock';
+// v14.1：强制解除限频前的状态快照文件（后台服务 apply_restore_mode 读取还原）
+const UNLOCK_PREV_PATH = MODDIR + '/unlock_prev_state';
+const CURRENT_CUSTOM_PKG_PATH = MODDIR + '/current_custom_pkg';
+// v14.1：压制运行状态文件（PERF_SUPPRESS / LEVEL / TARGET），用于运行状态页判断压制是否真正生效
+const SUPPRESS_STATE_PATH = MODDIR + '/suppress_state';
+const PID_FILE_PATH = MODDIR + '/service.pid';
+const MODULE_PROP_PATH = MODDIR + '/module.prop';
+
+// ==================== 全局变量 ====================
+let modConf = {}, hwConf = {}, gameSet = new Map(), customMap = new Map(), allApps = [];
+let selectedPkgs = new Set(), filterConf = 'all', filterSys = 'all', currentSearch = '';
+let selClusters = {}, selGpu = null, clusterCount = 2;
+let _toastTimer = null, _execCounter = 0;
+// v14.1：压制运行状态 —— 唯一判据为配置开关 PERF_SUPPRESS==1（与调度器页 / 运行状态页【5】同源）
+// —— 全局限频页 / 游戏白名单页 / 运行状态页 三处模式状态文案与「运行状态页【3】最低频率目标」共用此标志
+let suppressRuntimeActive = false;
+
+// ==================== 基础工具函数 ====================
+function logDebug(msg) {
+    const box = document.getElementById("dbgbox");
+    if (box) { box.textContent += "\n[FreqLimit] " + msg; box.scrollTop = box.scrollHeight; }
+    console.log("[FreqLimit]", msg);
+}
+
+function toggleDbg() {
+    const box = document.getElementById("dbgbox");
+    box.style.display = window.getComputedStyle(box).display === "none" ? "block" : "none";
+}
+
+function escapeHtml(str) { 
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); 
+}
+
+function getHashColor(str) {
+    const colors = ["#4f46e5", "#0288d1", "#0d9488", "#dc2626", "#ea580c", "#9333ea", "#16a34a", "#2563eb"];
+    let h = 0; for (let i=0; i<str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+    return colors[h % colors.length];
+}
+
+function generateIcon(url, name, pkg, sizeStr) {
+    const ch = escapeHtml((name || '?').charAt(0).toUpperCase());
+    const bg = getHashColor(pkg || name);
+    const style = sizeStr ? `width:${sizeStr};height:${sizeStr};font-size:calc(${sizeStr} * 0.45);` : '';
+    if (url) {
+        return `<div class="aico" style="position:relative; overflow:hidden; background:${bg}; ${style}">
+                    <div style="position:absolute; top:0; left:0; width:100%; height:100%; display:flex; align-items:center; justify-content:center; color:#fff; font-weight:800;">${ch}</div>
+                    <img src="${url}" style="position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; z-index:1;" onerror="this.style.display='none'">
+                </div>`;
+    } else { 
+        return `<div class="aico aico-txt" style="background:${bg}; ${style}">${ch}</div>`; 
+    }
+}
+
+function showToast(msg, typeClass) {
+    const toast = document.getElementById("toast");
+    toast.textContent = msg;
+    toast.className = "toast show " + (typeClass || "");
+    if (_toastTimer) clearTimeout(_toastTimer);
+    _toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+}
+
+function showCustomDialog(options) {
+    document.getElementById("cdTitle").textContent = options.title || "提示";
+    document.getElementById("cdMsg").textContent = options.msg || "";
+    const btnConfirm = document.getElementById("cdConfirmBtn");
+    btnConfirm.className = options.danger ? "berr btn" : "bp btn";
+    btnConfirm.textContent = options.confirmText || "确认";
+    document.getElementById("customDialogModal").classList.add("open");
+    return new Promise((resolve) => {
+        btnConfirm.onclick = () => {
+            document.getElementById("customDialogModal").classList.remove("open");
+            if (options.onConfirm) options.onConfirm(true);
+            resolve(true);
+        };
+        document.getElementById("cdCancelBtn").onclick = () => {
+            document.getElementById("customDialogModal").classList.remove("open");
+            if (options.onCancel) options.onCancel();
+            resolve(false);
+        };
+    });
+}
+
+function closeCustomDialog(event) { 
+    if (!event || event.target.id === "customDialogModal") { 
+        document.getElementById("customDialogModal").classList.remove("open"); 
+    } 
+}
+
+// ==================== Shell执行（严格匹配文档命令）====================
+function execShell(cmd) {
+    logDebug("执行: " + cmd.substring(0, 60));
+    return new Promise(resolve => {
+        try {
+            if (typeof kernelsu !== 'undefined' && typeof kernelsu.exec === 'function') {
+                kernelsu.exec(cmd).then(r => resolve({ code: r?.errno || 0, out: r?.stdout || '', err: r?.stderr || '' })).catch(e => resolve({ code: 1, out: '', err: e.message }));
+                return;
+            }
+            if (typeof ksu !== 'undefined' && typeof ksu.exec === 'function') {
+                const cb = '_cb_' + Date.now() + '_' + _execCounter++;
+                const finish = (code, out, err) => {
+                    delete window[cb];
+                    resolve({code: Number(code || 0), out: out || '', err: err || ''});
+                };
+                window[cb] = finish;
+                try {
+                    const r = ksu.exec(cmd, '{}', cb);
+                    const done = v => finish(v?.errno ?? v?.code, v?.stdout ?? v?.out, v?.stderr ?? v?.err);
+                    if (r && typeof r.then === 'function') r.then(done).catch(e => finish(1, '', e.message));
+                    else if (r && typeof r === 'object') done(r);
+                } catch (e) { finish(1, '', e.message); }
+                return;
+            }
+            if (typeof exec_command !== 'undefined') { 
+                resolve({ code: 0, out: exec_command(cmd) || '', err: '' }); 
+                return; 
+            }
+            resolve({ code: 1, out: '', err: '无Root接口' });
+        } catch (e) { 
+            resolve({ code: 1, out: '', err: e.message }); 
+        }
+    });
+}
+
+// v14.1：前台操作埋点 —— WebUI 关键动作写入运行日志（运行日志页可见，前缀 [ProcessGreat WebUI]）
+function logUserAction(act) {
+    try {
+        const safe = String(act).replace(/["`$\\]/g, ' ');
+        execShell('echo "[$(date \'+%Y-%m-%d %H:%M:%S\')] [ProcessGreat WebUI] ' + safe + '" >> ' + LOG_FILE_PATH + ' 2>/dev/null');
+    } catch (e) { }
+}
+
+// ==================== 配置解析与加载 ====================
+function parseConf(text) {
+    const o = {};
+    (text || '').split('\n').forEach(l => { 
+        const m = l.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)/); 
+        if(m) o[m[1]] = m[2].replace(/^"|"$/g,'').trim(); 
+    });
+    return o;
+}
+
+async function loadModConf() {
+    logDebug("加载模块全局配置...");
+    const [r, h] = await Promise.all([
+        execShell('cat ' + CONF_PATH + ' 2>/dev/null'), 
+        execShell('cat ' + HW_CONF_PATH + ' 2>/dev/null')
+    ]);
+    modConf = parseConf(r.out); 
+    hwConf = parseConf(h.out);
+    clusterCount = parseInt(modConf.CLUSTER_COUNT) || 2;
+    if(clusterCount > 4) clusterCount = 4;
+
+    // 兼容文档里的集群命名
+    for(let i=0; i<clusterCount; i++) {
+        if(!modConf[`CLUSTER_${i}_MAX`]) {
+            modConf[`CLUSTER_${i}_MAX`] = modConf[i===0 ? 'LITTLE_MAX' : (i===1 ? 'BIG_MAX' : 'PRIME_MAX')] || '';
+        }
+        if(!hwConf[`CLUSTER_${i}_AVAIL_FREQS`]) {
+            hwConf[`CLUSTER_${i}_AVAIL_FREQS`] = hwConf[i===0 ? 'LITTLE_AVAIL_FREQS' : (i===1 ? 'BIG_AVAIL_FREQS' : 'PRIME_AVAIL_FREQS')] || '';
+        }
+    }
+    if(!modConf.GPU_MAX) modConf.GPU_MAX = modConf.gpu_max || '';
+    if(!hwConf.GPU_AVAIL_FREQS) hwConf.GPU_AVAIL_FREQS = hwConf.GPU_FREQS || '';
+}
+
+async function loadGameList() {
+    const r = await execShell('cat ' + GAME_CONF_PATH + ' 2>/dev/null');
+    gameSet.clear();
+    (r.out || '').split('\n').forEach(l => {
+        const t = l.trim();
+        if(!t) return;
+        const parts = t.split('#');
+        const pkg = parts[0].trim();
+        if(pkg) gameSet.set(pkg, t);
+    });
+    document.getElementById('bdg-games').textContent = gameSet.size;
+    document.getElementById('bdg-games-inner').textContent = gameSet.size + ' 个';
+    renderGameList();
+}
+
+function renderGameList() {
+    const el = document.getElementById('game-list-container');
+    const q = (document.getElementById('game-search') || {}).value.toLowerCase();
+    // v14.1：搜索框同时按应用名与包名过滤
+    const items = [...gameSet.keys()].filter(p => {
+        if (!q) return true;
+        const app = allApps.find(a => a.pkg === p);
+        const nm = app ? String(app.name || '').toLowerCase() : '';
+        return p.toLowerCase().includes(q) || (nm && nm.includes(q));
+    });
+    if(!items.length) {
+        el.innerHTML = '<div class="empty"><div class="empty-ic">&#127918;</div><p>' + (q ? '无匹配结果' : '暂无白名单') + '</p></div>';
+        return;
+    }
+    
+    el.innerHTML = '<div class="alist" style="gap:8px;">' + items.map(pkg => {
+        const app = allApps.find(a => a.pkg === pkg);
+        const name = app ? app.name : pkg.split('.').pop();
+        const rawLine = gameSet.get(pkg);
+        const cmt = rawLine.includes('#') ? rawLine.split('#')[1].trim() : '';
+        const uninstalledTag = !app ? '<span class="tag" style="background:#ef4444;color:#fff;">未安装</span>' : '';
+        
+        return `<div class="aitem">
+            ${generateIcon(app ? app.icon : null, name, pkg, '42px')}
+            <div class="ainf">
+                <div class="aname">${escapeHtml(name)}</div>
+                <div class="apkg">${escapeHtml(pkg)}</div>
+                <div class="atags"><span class="tag t-game">白名单</span>${uninstalledTag}${cmt ? `<span class="tag t-user">${escapeHtml(cmt)}</span>` : ''}</div>
+            </div>
+            <button class="btn berr bxs" onclick="removeGame('${escapeHtml(pkg)}')">移除</button>
+        </div>`;
+    }).join('') + '</div>';
+}
+
+// 连续保存可能发生在同一秒内。写完数据后以独立版本号原子通知服务。
+let configSequence = 0;
+function notifyConfigCmd() {
+    const version = Date.now() + '-' + (++configSequence);
+    return `echo ${version} > ${LOCK_FILE_PATH}.$$.tmp && mv -f ${LOCK_FILE_PATH}.$$.tmp ${LOCK_FILE_PATH}`;
+}
+function shellQuoteText(text) {
+    return "'" + String(text).replace(/'/g, "'\\''") + "'";
+}
+async function saveGameList() {
+    const lines = [...gameSet.values()].join('\n');
+    await execShell(`printf '%s\\n' ${shellQuoteText(lines)} > ${GAME_CONF_PATH} && sed "s/#.*//; s/[[:space:]]*$//" ${GAME_CONF_PATH} | grep -v "^$" | sort -u > ${GAME_CLEAN_PATH}`);
+    await execShell(notifyConfigCmd());
+}
+
+async function removeGame(pkg) {
+    gameSet.delete(pkg);
+    await saveGameList();
+    renderGameList();
+    if(allApps.length) renderAppList();
+    document.getElementById('bdg-games').textContent = gameSet.size;
+    document.getElementById('bdg-games-inner').textContent = gameSet.size + ' 个';
+    logUserAction('白名单移除：' + pkg + '（当前共 ' + gameSet.size + ' 个）');
+    showToast('已移除白名单', 'ok');
+    checkStatus();
+}
+
+// v14.1：已删除“手动输入包名”入口，白名单只保留应用选择器
+function clearGameList() {
+    showCustomDialog({ 
+        title: "清空白名单", 
+        msg: "确定要清空全部游戏白名单吗？", 
+        danger: true, 
+        onConfirm: async () => {
+            gameSet.clear(); 
+            await saveGameList(); 
+            renderGameList(); 
+            if(allApps.length) renderAppList();
+            document.getElementById('bdg-games').textContent = 0; 
+            document.getElementById('bdg-games-inner').textContent = '0 个';
+            showToast('已清空白名单', 'ok');
+            checkStatus();
+        }
+    });
+}
+
+async function loadCustomList() {
+    const r = await execShell('cat ' + CUSTOM_CONF_PATH + ' 2>/dev/null');
+    customMap.clear();
+    (r.out || '').split('\n').forEach(l => {
+        const t = l.trim();
+        if(!t || t.startsWith('#')) return;
+        const parts = t.split(/\s+/);
+        const pkg = parts[0];
+        if(!pkg) return;
+        const commentMatch = t.match(/#(.*)$/);
+        customMap.set(pkg, {
+            c0: parts[1] || '0', 
+            c1: parts[2] || '0', 
+            c2: parts[3] || '0', 
+            c3: parts[4] || '0', 
+            gpu: parts[5] || '0',
+            comment: commentMatch ? commentMatch[1].trim() : '', 
+            raw: t
+        });
+    });
+    document.getElementById('bdg-custom').textContent = customMap.size;
+    document.getElementById('bdg-custom-inner').textContent = customMap.size + ' 个';
+    renderCustomList();
+}
+
+function renderCustomList() {
+    const el = document.getElementById('custom-list-container');
+    if(!customMap.size) {
+        el.innerHTML = '<div class="empty"><div class="empty-ic">⚙️</div><p>暂无自定义配置</p></div>';
+        return;
+    }
+    
+    let html = [...customMap.keys()].map(pkg => {
+        const app = allApps.find(a => a.pkg === pkg);
+        const name = app ? app.name : pkg.split('.').pop();
+        const data = customMap.get(pkg);
+        const comment = data.comment ? `<div style="font-size:11px;color:var(--ok);margin-top:2px;">${escapeHtml(data.comment)}</div>` : '';
+        const uninstalledTag = !app ? '<span class="tag" style="background:#ef4444;color:#fff;margin-left:6px;">未安装</span>' : '';
+        
+        // v14.1：0 值统一表述为“不限”（不再使用“默认”字样）
+        const val = v => (!v || v === '0') ? '不限' : v;
+        let cStr = `C0: ${val(data.c0)} | C1: ${val(data.c1)}`;
+        if (clusterCount > 2) cStr += ` | C2: ${val(data.c2)}`;
+        if (clusterCount > 3) cStr += ` | C3: ${val(data.c3)}`;
+        
+        let fStr = `${cStr}<br>GPU: ${val(data.gpu)}`;
+        return `<div class="game-item">
+            ${generateIcon(app ? app.icon : null, name, pkg, '42px')}
+            <div style="flex:1;min-width:0">
+                <div style="font-size:15px;font-weight:700;color:var(--fg);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;">${escapeHtml(name)}${uninstalledTag}</div>
+                <div style="font-size:11px;color:var(--dim);word-break:break-word;line-height:1.4;margin-top:2px;font-family:monospace">${fStr}</div>
+                ${comment}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+                <button class="btn bs bxs" onclick="editCustomModal('${escapeHtml(pkg)}')">修改</button>
+                <button class="btn berr bxs" onclick="removeCustom('${escapeHtml(pkg)}')">移除</button>
+            </div>
+        </div>`;
+    }).join('');
+    el.innerHTML = html;
+}
+
+async function saveCustomList() {
+    let lines = ["# 自定义游戏限频配置文件 | 格式：包名 集群0_MAX 集群1_MAX 集群2_MAX 集群3_MAX GPU_MAX #注释"];
+    lines.push("# 示例：com.tencent.tmgp.sgame 2000000 2500000 3000000 0 700000000 #王者荣耀自定义限频");
+    lines.push("# 集群数量不足时，多余的集群参数填0即可，会自动忽略");
+    for (let [pkg, d] of customMap) {
+        let line = `${pkg} ${d.c0} ${d.c1} ${d.c2} ${d.c3} ${d.gpu}`;
+        if (d.comment) line += ` #${d.comment}`;
+        lines.push(line);
+    }
+    await execShell(`printf '%s\\n' ${shellQuoteText(lines.join('\n'))} > ${CUSTOM_CONF_PATH}`);
+    await execShell(notifyConfigCmd());
+}
+
+async function removeCustom(pkg) {
+    customMap.delete(pkg);
+    await saveCustomList();
+    renderCustomList();
+    if(allApps.length) renderAppList();
+    document.getElementById('bdg-custom').textContent = customMap.size;
+    document.getElementById('bdg-custom-inner').textContent = customMap.size + ' 个';
+    showToast('已移除自定义配置', 'ok');
+    checkStatus();
+}
+
+function clearCustomList() {
+    showCustomDialog({ 
+        title: "清空自定义配置", 
+        msg: "确定要清空全部自定义频率配置吗？", 
+        danger: true, 
+        onConfirm: async () => {
+            customMap.clear(); 
+            await saveCustomList(); 
+            renderCustomList(); 
+            if(allApps.length) renderAppList();
+            document.getElementById('bdg-custom').textContent = 0; 
+            document.getElementById('bdg-custom-inner').textContent = '0 个';
+            showToast('已清空自定义配置', 'ok');
+            checkStatus();
+        }
+    });
+}
+
+// ==================== 自定义下拉选择器 ====================
+function toggleCS(id, event) {
+    if(event) event.stopPropagation();
+    const opts = document.getElementById(`cso-${id}`);
+    const trigger = event.currentTarget;
+    const isOpen = opts.classList.contains('open');
+    
+    document.querySelectorAll('.custom-sel-options').forEach(el => {
+        el.classList.remove('open');
+        el.classList.remove('drop-up'); 
+    });
+    
+    if(!isOpen) {
+        const rect = trigger.getBoundingClientRect();
+        const spaceBelow = window.innerHeight - rect.bottom;
+        if (spaceBelow < 250) {
+            opts.classList.add('drop-up');
+        }
+        opts.classList.add('open');
+    }
+}
+
+document.addEventListener('click', () => {
+    document.querySelectorAll('.custom-sel-options').forEach(el => {
+        el.classList.remove('open');
+        el.classList.remove('drop-up');
+    });
+});
+
+function selectFreqOpt(id, val, label, event) {
+    if(event) event.stopPropagation();
+    document.getElementById(`cm${id}`).value = val;
+    document.getElementById(`cst-${id}`).textContent = label;
+    const opts = document.getElementById(`cso-${id}`);
+    opts.classList.remove('open');
+    opts.classList.remove('drop-up');
+}
+
+function buildCustomDropdown(id, labelTitle, availStr, curVal) {
+    let freqs = (availStr || '').split(/[\s,]+/).filter(Boolean);
+    freqs = freqs.filter((v, i, arr) => arr.indexOf(v) === i).sort((a, b) => (parseInt(a) || 0) - (parseInt(b) || 0));
+    
+    const formatFreq = (f) => {
+        if (f === '0' || !f) return '0 (不限)';
+        const k = parseInt(f);
+        return id === 'Gpu' ? fmtGpu(k) : fmtFreq1(k);
+    };
+    let curLabel = formatFreq(curVal);
+    if(curVal === '0' || !curVal) curLabel = '0 (不限)';
+    else if (!freqs.includes(curVal)) curLabel = formatFreq(curVal);
+    let optsHtml = `<div class="custom-sel-opt" onclick="selectFreqOpt('${id}', '0', '0 (不限)', event)">0 (不限)</div>`;
+    
+    freqs.forEach(f => {
+        const lbl = formatFreq(f);
+        optsHtml += `<div class="custom-sel-opt" onclick="selectFreqOpt('${id}', '${f}', '${lbl}', event)">${lbl}</div>`;
+        if(f === curVal) curLabel = lbl;
+    });
+    return `
+    <div class="fld">
+        <label>${labelTitle}</label>
+        <input type="hidden" id="cm${id}" value="${curVal || '0'}">
+        <div class="custom-sel" onclick="toggleCS('${id}', event)">
+            <div class="custom-sel-trigger">
+                <span id="cst-${id}" class="cst-text">${curLabel}</span>
+                <span class="cst-arrow">▼</span>
+            </div>
+            <div class="custom-sel-options" id="cso-${id}">
+                ${optsHtml}
+            </div>
+        </div>
+    </div>`;
+}
+
+function openCustomModal(pkg = '') {
+    document.getElementById('cmPkg').value = pkg;
+    document.getElementById('cmPkg').readOnly = !!pkg;
+    document.getElementById('cmTitle').textContent = pkg ? '修改自定义限频' : '添加自定义限频';
+    
+    const d = customMap.get(pkg) || {c0:'0',c1:'0',c2:'0',c3:'0',gpu:'0',comment:''};
+    document.getElementById('cmComment').value = d.comment;
+    
+    let html = '';
+    for(let i=0; i<clusterCount; i++) {
+        const fstr = hwConf[`CLUSTER_${i}_AVAIL_FREQS`] || '';
+        html += buildCustomDropdown(`C${i}`, `集群${i} 最大频率`, fstr, d['c'+i]);
+    }
+    const gpuStr = hwConf.GPU_AVAIL_FREQS || '';
+    html += buildCustomDropdown(`Gpu`, `GPU 最大频率`, gpuStr, d.gpu);
+    
+    document.getElementById('cmClustersContainer').innerHTML = html;
+    document.getElementById('customFreqModal').classList.add('open');
+}
+
+function editCustomModal(pkg) { 
+    openCustomModal(pkg); 
+}
+
+function closeCustomModal() { 
+    document.getElementById('customFreqModal').classList.remove('open'); 
+}
+
+async function saveCustomFreq() {
+    const pkg = document.getElementById('cmPkg').value.trim();
+    if(!pkg) { 
+        showToast('包名不能为空', 'fail'); 
+        return; 
+    }
+    
+    if (gameSet.has(pkg)) {
+        gameSet.delete(pkg);
+        await saveGameList();
+        showToast('已自动从白名单中移除以防止冲突', 'warn');
+    }
+    
+    const comment = document.getElementById('cmComment').value.trim();
+    const c0 = document.getElementById('cmC0') ? document.getElementById('cmC0').value : '0';
+    const c1 = document.getElementById('cmC1') ? document.getElementById('cmC1').value : '0';
+    const c2 = document.getElementById('cmC2') ? document.getElementById('cmC2').value : '0';
+    const c3 = document.getElementById('cmC3') ? document.getElementById('cmC3').value : '0';
+    const gpu = document.getElementById('cmGpu') ? document.getElementById('cmGpu').value : '0';
+    
+    customMap.set(pkg, {c0, c1, c2, c3, gpu, comment});
+    await saveCustomList();
+    closeCustomModal();
+    renderCustomList();
+    if(allApps.length) renderAppList();
+    document.getElementById('bdg-custom').textContent = customMap.size; 
+    document.getElementById('bdg-custom-inner').textContent = customMap.size + ' 个';
+    renderPicker('custom');
+    showToast('保存成功', 'ok');
+    checkStatus();
+}
+
+// ==================== 批量操作 ====================
+async function batchAddGame() {
+    if(!selectedPkgs.size) return;
+    let changedCustom = false;
+    selectedPkgs.forEach(pkg => {
+        if(customMap.has(pkg)) {
+            customMap.delete(pkg);
+            changedCustom = true;
+        }
+        gameSet.set(pkg, pkg);
+    });
+    await saveGameList();
+    if(changedCustom) await saveCustomList();
+    
+    showToast('已添加至白名单', 'ok');
+    selectNone(); 
+    renderGameList(); 
+    renderCustomList(); 
+    renderAppList();
+    document.getElementById('bdg-games').textContent = gameSet.size;
+    document.getElementById('bdg-games-inner').textContent = gameSet.size + ' 个';
+    document.getElementById('bdg-custom').textContent = customMap.size;
+    document.getElementById('bdg-custom-inner').textContent = customMap.size + ' 个';
+    checkStatus();
+}
+
+async function batchAddCustom() {
+    if(!selectedPkgs.size) return;
+    const first = Array.from(selectedPkgs)[0];
+    openCustomModal(first);
+    if (selectedPkgs.size > 1) {
+        showToast('自定义配置目前仅支持单个设置，已提取第一个', 'tip');
+    }
+}
+
+async function batchRemoveAll() {
+    if(!selectedPkgs.size) return;
+    let c = 0;
+    selectedPkgs.forEach(p => { 
+        if(gameSet.has(p)) {
+            gameSet.delete(p);
+            c++;
+        } 
+        if(customMap.has(p)) {
+            customMap.delete(p);
+            c++;
+        } 
+    });
+    await saveGameList(); 
+    await saveCustomList();
+    showToast('已移除配置', 'ok'); 
+    selectNone(); 
+    renderGameList(); 
+    renderCustomList(); 
+    renderAppList();
+    document.getElementById('bdg-games').textContent = gameSet.size; 
+    document.getElementById('bdg-custom').textContent = customMap.size;
+    checkStatus();
+}
+
+// ==================== 应用列表 ====================
+async function loadApps() {
+    logDebug("获取系统应用列表...");
+    const el = document.getElementById('appListContainer');
+    el.innerHTML = '<div class="ldg"><div class="spin"></div><p>正在加载应用列表...</p></div>';
+    
+    let pkgs = [];
+    if(typeof ksu !== 'undefined' && typeof ksu.listPackages === 'function') {
+        try { 
+            pkgs = JSON.parse(ksu.listPackages('all') || '[]'); 
+        } catch(e) {}
+    }
+    if(!pkgs.length) {
+        const r = await execShell('pm list packages 2>/dev/null');
+        pkgs = (r.out || '').split('\n').map(l => l.replace('package:', '').trim()).filter(Boolean);
+    }
+    if(!pkgs.length) { 
+        el.innerHTML = '<div class="empty"><div class="empty-ic">&#128683;</div><p>无法获取应用列表，请确认 Root 权限</p></div>'; 
+        return; 
+    }
+
+    let infoMap = new Map();
+    if(typeof ksu !== 'undefined' && typeof ksu.getPackagesInfo === 'function') {
+        try { 
+            JSON.parse(ksu.getPackagesInfo(JSON.stringify(pkgs))).forEach((info, idx) => {
+                infoMap.set(info?.packageName || pkgs[idx], info);
+            }); 
+        } catch(e) {}
+    }
+
+    let sysSet = new Set();
+    if (!infoMap.size) {
+        const sysRes = await execShell("pm list packages -s 2>/dev/null");
+        sysSet = new Set((sysRes.out || '').split('\n').map(l => l.replace('package:', '').trim()).filter(Boolean));
+    }
+
+    allApps = pkgs.map(pkg => {
+        const info = infoMap.get(pkg) || {};
+        let name = info.appLabel || info.label || info.appName || info.name;
+        if(!name) { 
+            const p = pkg.split('.'); 
+            name = p[p.length-1]; 
+            name = name.charAt(0).toUpperCase() + name.slice(1); 
+        }
+        const isSys = infoMap.size ? (info.isSystem === true || (info.flags && !(info.flags & 1))) : sysSet.has(pkg);
+        return { 
+            pkg, 
+            name, 
+            isUser: !isSys, 
+            icon: typeof ksu !== 'undefined' ? 'ksu://icon/' + pkg : null 
+        };
+    }).sort((a,b) => a.name.localeCompare(b.name));
+    
+    document.getElementById('bdg-apps').textContent = allApps.length;
+    renderAppList();
+}
+
+function getFilteredApps() {
+    const q = currentSearch.toLowerCase();
+    return allApps.filter(a => {
+        let st = gameSet.has(a.pkg) ? 'game' : (customMap.has(a.pkg) ? 'custom' : 'unconf');
+        if(filterConf !== 'all' && filterConf !== st) return false;
+        if(filterSys === 'user' && !a.isUser) return false;
+        if(filterSys === 'sys' && a.isUser) return false;
+        if(q && !a.pkg.toLowerCase().includes(q) && !a.name.toLowerCase().includes(q)) return false;
+        return true;
+    });
+}
+
+function renderAppList() {
+    const el = document.getElementById('appListContainer');
+    const list = getFilteredApps();
+    if(!list.length) {
+        el.innerHTML = '<div class="empty"><div class="empty-ic">📭</div><p>无匹配应用</p></div>';
+        return;
+    }
+    
+    let html = list.map(a => {
+        const sel = selectedPkgs.has(a.pkg);
+        let tag = '';
+        if(gameSet.has(a.pkg)) tag = '<span class="tag t-game">白名单</span>';
+        else if(customMap.has(a.pkg)) tag = '<span class="tag t-custom">自定义</span>';
+        tag += a.isUser ? '<span class="tag t-user">用户</span>' : '<span class="tag t-sys">系统</span>';
+        
+        return `<div class="aitem${sel?' sel':''}" onclick="toggleSel('${escapeHtml(a.pkg)}')">
+            <div class="achk"><span class="achkm">✓</span></div>
+            ${generateIcon(a.icon, a.name, a.pkg, '42px')}
+            <div class="ainf">
+                <div class="aname">${escapeHtml(a.name)}</div>
+                <div class="apkg">${escapeHtml(a.pkg)}</div>
+                <div class="atags">${tag}</div>
+            </div>
+        </div>`;
+    }).join('');
+    el.innerHTML = `<div class="alist">${html}</div>`;
+}
+
+function toggleSel(pkg) { 
+    if(selectedPkgs.has(pkg)) selectedPkgs.delete(pkg);
+    else selectedPkgs.add(pkg); 
+    const item = document.querySelector('.aitem[onclick*="'+pkg+'"]'); 
+    if(item) item.classList.toggle('sel', selectedPkgs.has(pkg)); 
+    updateBbar(); 
+}
+
+function updateBbar() { 
+    const n = selectedPkgs.size; 
+    document.getElementById('binfo').textContent = '已选 ' + n; 
+    document.getElementById('bbar').classList.toggle('show', n > 0); 
+}
+
+function selectAll() { 
+    getFilteredApps().forEach(a => selectedPkgs.add(a.pkg));
+    renderAppList();
+    updateBbar();
+}
+
+function selectNone() { 
+    selectedPkgs.clear();
+    renderAppList();
+    updateBbar();
+}
+
+function setFilterConf(f, el) {
+    if (el.classList.contains('active') && f !== 'all') { 
+        f = 'all'; 
+        el = document.querySelector('.filter-conf .chip:first-child'); 
+    }
+    filterConf = f;
+    document.querySelectorAll('.filter-conf .chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    renderAppList();
+}
+
+function setFilterSys(f, el) {
+    if (el.classList.contains('active') && f !== 'all') { 
+        f = 'all'; 
+        el = document.querySelector('.filter-sys .chip:first-child'); 
+    }
+    filterSys = f;
+    document.querySelectorAll('.filter-sys .chip').forEach(c => c.classList.remove('active'));
+    el.classList.add('active');
+    renderAppList();
+}
+
+function filterApps() {
+    currentSearch = document.getElementById('searchInput').value;
+    renderAppList();
+}
+
+// ==================== 全局频率管理 ====================
+// v14.1：运行时状态（normal / game / custom / unlock），由 checkStatus 统一刷新
+// unlock（全部原厂）下：全局限频页档位按钮与磁贴全部取消选中，档位行按原厂显示“无限制”
+let rtState = 'normal';
+// v14.1：档位状态统一渲染（全局限频页“挡位状态”卡 / 游戏白名单页 / 运行状态页【3】共用同一数据源；调度器页只显示调度器自身档位）
+function tierLabelOf(kind) {
+    const key = (kind === 'day') ? 'TIER_DAY_MODE' : 'TIER_GAME_MODE';
+    const cur = String(modConf[key] || '').trim();
+    if (cur && TIER_LABEL[cur]) return TIER_LABEL[cur];
+    // 日用档未选档位（手动限频或安装默认值）→ 统一显示“自定义”；游戏白名单档为空 = 无限制
+    return (kind === 'game') ? '' : '自定义';
+}
+
+// 各集群当前档位数值：配置值优先，配置为 0/空时回退本机原生最高
+function tierNumsText(kind) {
+    const parts = [];
+    for (let i = 0; i < clusterCount; i++) {
+        const key = (kind === 'day') ? `CLUSTER_${i}_MAX` : `CLUSTER_${i}_GAME_MAX`;
+        const v = parseInt(modConf[key] || '0') || 0;
+        const hw = tierAvailNums(i);
+        const eff = v > 0 ? v : (hw.length ? hw[hw.length - 1] : 0);
+        const cName = (i === 0) ? '小/中核' : (i === 1 ? '大/超大' : ('集群' + i));
+        parts.push(`${cName} ${fmtFreq1(eff)}`);
+    }
+    return parts.join(' ｜ ');
+}
+
+function refreshTierButtons() {
+    ['day', 'game'].forEach(kind => {
+        const cur = String(modConf[(kind === 'day') ? 'TIER_DAY_MODE' : 'TIER_GAME_MODE'] || '').trim();
+        ['powersave', 'balance', 'performance', 'fast'].forEach(t => {
+            const el = document.getElementById(`tier-${kind}-${t}`);
+            if (!el) return;
+            // v14.1：修复选中不变色（.chips-row .btn 覆盖底色 -> 用 .tier-on），并在文案后加 ✓；unlock 下全部无高亮
+            const on = (t === cur) && rtState !== 'unlock';
+            el.className = on ? 'btn bp tier-on' : 'btn bs';
+            el.textContent = (TIER_LABEL[t] || t) + (on ? ' ✓' : '');
+        });
+    });
+}
+
+// v14.1：档位标题行 —— 只描述档位名（省电 / 均衡 / 性能 / 极速 / 自定义 / 无限制），频率一律放到下方集群行
+function tierStatusTitle(kind) {
+    if (rtState === 'unlock') return '无限制';
+    const name = tierLabelOf(kind);
+    const base = name || '无限制';
+    // v14.1：性能压制开关开启 → 模式名后追加「（性能压制）」；未开启保持原文案
+    // 本函数为全局限频页「当前状态」卡 / 游戏白名单页状态卡 / 运行状态页【3】档位块三处共用，改此一处即三页同步
+    if (suppressRuntimeActive && base !== '无限制') return base + '（性能压制）';
+    return base;
+}
+
+// v14.1：每集群一行 —— 集群名左、结果右对齐、结果绿色；有真实最低值显示“最低 X ｜ 最高 Y”，否则只显示最高
+function tierClusterRowHtml(i, kind) {
+    const cName = (i === 0) ? '小/中核' : (i === 1 ? '大/超大核' : ('集群' + i));
+    const maxKey = (kind === 'day') ? `CLUSTER_${i}_MAX` : `CLUSTER_${i}_GAME_MAX`;
+    const maxV = parseInt(modConf[maxKey] || '0') || 0;
+    // 游戏白名单档运行时由 service 释放最低频率（release_cluster_min），故仅日用档可能带真实最低值
+    const minV = (kind === 'day') ? (parseInt(modConf[`CLUSTER_${i}_MIN`] || '0') || 0) : 0;
+    let right;
+    if (rtState === 'unlock' || !tierLabelOf(kind) || maxV <= 0) right = '无限制';
+    else if (minV > 0) right = `最低 ${fmtFreq1(minV)} ｜ 最高 ${fmtFreq1(maxV)}`;
+    else right = `最高 ${fmtFreq1(maxV)}`;
+    return `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;"><span>${cName}</span><span style="color:var(--ok);text-align:right;">${right}</span></div>`;
+}
+
+// v14.1：读取后台服务记录的当前触发应用（仅游戏模式下由 service 写入 current_game_pkg）
+async function currentGamePkg() {
+    const r = await execShell('cat ' + CURRENT_GAME_PKG_PATH + ' 2>/dev/null');
+    const first = (r.out || '').split('\n')[0] || '';
+    return first.trim();
+}
+
+async function triggerAppText() {
+    const pkg = await currentGamePkg();
+    if (!pkg) return '未记录（后台服务尚未写入触发应用）';
+    const app = allApps.find(a => a.pkg === pkg);
+    const nm = app ? String(app.name || '') : '';
+    return nm ? (nm + '（' + pkg + '）') : pkg;
+}
+
+// v14.1：档位状态块 = 档位标题行 + 每集群一行（全局限频页「挡位状态」卡与运行状态页【3】共用同一布局函数）
+// v14.1：gpuKind 传入时在集群行之下追加「GPU 上限」行；alignTitle 为真时标题值同样右对齐（游戏白名单页照抄口径）
+function tierStatusBlockHtml(kind, label, gpuKind, alignTitle) {
+    let html = alignTitle
+        ? `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;"><span>${label}</span><span style="color:var(--ok);text-align:right;">${tierStatusTitle(kind)}</span></div>`
+        : `<div style="font-size:13px;font-weight:700;margin-bottom:2px;">${label}：<span style="color:var(--ok)">${tierStatusTitle(kind)}</span></div>`;
+    for (let i = 0; i < clusterCount; i++) html += tierClusterRowHtml(i, kind);
+    if (gpuKind) html += gpuStatusRowHtml(gpuKind);
+    return html;
+}
+
+async function renderTierStatus() {
+    const plat = await detectTierPlatform();
+    // v14.1：游戏白名单页状态卡同样随 unlock 显示「无限制」（由 tierStatusBlockHtml 统一处理）
+    const gameName = tierLabelOf('game');
+    const gameTxt = gameName ? (gameName + '（' + tierNumsText('game') + '）') : '无限制';
+    // ① 全局限频页最上方“当前状态”卡（v14.1：档位标题行 + 每集群一行，结果右对齐绿色；v14.1：GPU 上限行插入各档位块内部）
+    const tb = document.getElementById('tier-status-body');
+    // v14.1：档位标题行的生效档位文字右对齐（与集群行同款）
+    if (tb) tb.innerHTML = tierStatusBlockHtml('day', '全局日用档', 'day', true) + tierStatusBlockHtml('game', '游戏白名单档', 'game', true);
+    // ② 全局限频页：档位按钮高亮 + 平台说明
+    refreshTierButtons();
+    // v14.1：游戏白名单档 GPU 上限下拉与生效值（独立控制，与日用档 GPU 值互不覆盖）
+    renderGameGpuSection();
+    const pel = document.getElementById('tier-plat');
+    if (pel) pel.textContent = `本机平台：骁龙 ${plat}（使用 ${plat} 档位表），越界值自动就近钳制`;
+    // ③ 游戏白名单页当前状态（v14.1：游戏模式下额外显示触发应用，读取 current_game_pkg；v14.1：照抄全局限频页结构，仅保留游戏白名单档块并含 GPU 上限行）
+    const gs = document.getElementById('game-tier-status');
+    if (gs) {
+        // v14.1：照搬全局限频页「当前状态」卡结构，仅保留游戏白名单档块（含 GPU 上限行，结果右对齐绿色）
+        let gHtml = tierStatusBlockHtml('game', '游戏白名单档', 'game', true);
+        if (rtState === 'game') {
+            const triggerTxt = await triggerAppText();
+            gHtml += '<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-top:3px;"><span>触发应用</span><span style="color:var(--ok);text-align:right;">' + escapeHtml(triggerTxt) + '</span></div>';
+        }
+        gs.innerHTML = gHtml;
+    }
+    // ④ 运行状态页【3】（v14.1：与全局限频页挡位状态卡共用同一布局函数：档位标题行 + 每集群一行右对齐绿色）
+    const sbox = document.getElementById('status-tier-container');
+    // v14.1：运行状态页【3】档位标题行同样右对齐
+    if (sbox) sbox.innerHTML = tierStatusBlockHtml('day', '全局日用档', null, true) + tierStatusBlockHtml('game', '游戏白名单档', null, true);
+}
+
+async function renderFreqSlots() {
+    const container = document.getElementById('freq-container');
+    // v14.1：unlock（全部原厂）下所有磁贴无选中态、无 ✓ 生效标记；已应用一键档位（TIER_DAY_MODE 非空）同样不显示 ✓ 生效标记
+    const unlockNow = (rtState === 'unlock');
+    const tierActive = !unlockNow && !!String(modConf.TIER_DAY_MODE || '').trim();
+    let html = '';
+    for (let i = 0; i < clusterCount; i++) {
+        const keyMax = `CLUSTER_${i}_MAX`;
+        const keyMin = `CLUSTER_${i}_MIN`;
+        // v14.1：✓ 生效标记仅在手动模式（未选档位、非 unlock）且该值 > 0 时显示
+        const curMax = (unlockNow || tierActive || !((parseInt(modConf[keyMax] || '0') || 0) > 0)) ? '' : (modConf[keyMax] || '');
+        const curMin = (unlockNow || tierActive || !((parseInt(modConf[keyMin] || '0') || 0) > 0)) ? '' : (modConf[keyMin] || '');
+        const sel = unlockNow ? [] : (selClusters[i] || []);
+        const freqsStr = hwConf[`CLUSTER_${i}_AVAIL_FREQS`] || '';
+        const freqs = freqsStr.split(/[\s,]+/).filter(Boolean).sort((a,b) => (parseInt(a)||0) - (parseInt(b)||0));
+        const coresStr = modConf[`CLUSTER_${i}_CORES`] || (i===0?'0-5':(i===1?'6-7':''));
+        let title = `集群${i} (CPU ${coresStr.replace(/ /g,',')})`;
+        if (clusterCount === 2) {
+            title = i === 0 ? `小核/中核 (CPU ${coresStr.replace(/ /g,',')})` : `大核/超大核 (CPU ${coresStr.replace(/ /g,',')})`;
+        }
+        // v14.1：最低值为 0 / 空 → 统一显示“无限制”（不再回退显示本机最低值）；格式统一为 最高 在前，读不到最低档位时只展示最高
+        const hwNums = freqs.map(Number).filter(n => !isNaN(n) && n > 0);
+        const hwMax = hwNums.length ? hwNums[hwNums.length - 1] : 0;
+        const confMax = unlockNow ? 0 : (parseInt(modConf[keyMax] || '0') || 0);
+        const confMin = unlockNow ? 0 : (parseInt(modConf[keyMin] || '0') || 0);
+        const effMax = confMax > 0 ? confMax : hwMax;
+        const minKnown = confMin > 0 || hwNums.length > 0;
+        const minTxt = confMin > 0 ? fmtFreq1(confMin) : '无限制';
+        // v14.1：全部原厂（unlock）下不再显示任何生效数值
+        const curInfo = unlockNow
+            ? '当前生效：无限制'
+            : (minKnown
+                ? `当前生效：最高 ${fmtFreq1(effMax)} ｜ 最低 ${minTxt}`
+                : `当前生效：最高 ${fmtFreq1(effMax)}`);
+        html += `<div class="card"><div class="card-title" style="line-height:1.7;">${title}　${curInfo}</div><div>${mkSlots(freqs, [curMin,curMax], sel, keyMax, i)}</div></div>`;
+    }
+    const gpuCur = unlockNow ? '' : (modConf.GPU_MAX || '');
+    const gpuFreqs = (hwConf.GPU_AVAIL_FREQS || '').split(/[\s,]+/).filter(Boolean).sort((a,b) => a - b);
+    const gpuTop = gpuFreqs.length ? (parseInt(gpuFreqs[gpuFreqs.length - 1]) || 0) : 0;
+    const gpuEff = ((parseInt(gpuCur) || 0) > 0) ? (parseInt(gpuCur) || 0) : gpuTop;
+    html += `<div class="card"><div class="card-title">GPU 最大频率　当前生效：${unlockNow ? '无限制' : ('最高 ' + fmtGpu(gpuEff))}</div><div>${mkSlots(gpuFreqs, [null,gpuCur], (unlockNow ? null : selGpu), 'GPU_MAX', -1)}</div></div>`;
+    container.innerHTML = html;
+    checkApplyBtn();
+    renderTierStatus();
+}
+
+// CPU 节点以 kHz 表示，GPU 节点以 Hz 表示。
+function fmtGpu(v) {
+    const hz = Number(v);
+    return hz > 0 ? +(hz / 1000000).toFixed(3) + 'MHz' : '—';
+}
+
+function fmtFreq1(v) {
+    const k = parseInt(v);
+    if (!k || isNaN(k)) return '—';
+    return k >= 1000 ? Math.round(k/1000)+'MHz' : k+'kHz';
+}
+
+function mkSlots(freqs, curArr, sel, key, clusterIdx) {
+    if(!freqs.length) return '<p style="color:var(--dim);font-size:12px;">未读取到频率列表</p>';
+    return freqs.map(f => {
+        const mhz = key === 'GPU_MAX' ? fmtGpu(f) : fmtFreq1(f);
+        const isCur = !!(curArr && curArr.some(c => c && String(c) === String(f)));
+        const isSel = clusterIdx >= 0 ? (Array.isArray(sel) ? sel.includes(f) : sel === f) : (sel === f);
+        return `<span class="fslot${isCur?' cur':''}${isSel?' sel':''}" onclick="pickFreq('${key}','${f}', ${clusterIdx})">${mhz}${isCur?' ✓':''}</span>`;
+    }).join('');
+}
+
+// v14.1：磁贴统一从小到大排列，点选 1 个＝只限最高，点选 2 个＝小的最低、大的最高
+// 点选只更新选中态并重绘，写盘由下方“应用并永久保存”二次确认按钮执行
+function pickFreq(key, val, clusterIdx) {
+    if (clusterIdx >= 0) {
+        let arr = selClusters[clusterIdx] || [];
+        if (!Array.isArray(arr)) arr = [];
+        if (arr.includes(val)) arr = arr.filter(v => v !== val);
+        else { arr.push(val); if (arr.length > 2) arr.shift(); }
+        if (arr.length) selClusters[clusterIdx] = arr; else delete selClusters[clusterIdx];
+    } else {
+        selGpu = (selGpu === val) ? null : val;
+    }
+    renderFreqSlots();
+}
+
+// v14.1：单数列语义由 pickFreq 统一处理（选 1 个＝只限最高，选 2 个＝小的最低、大的最高）
+function clusterPickSummary(arr) {
+    const nums = (arr || []).map(Number).filter(n => !isNaN(n)).sort((a,b) => a - b);
+    if (!nums.length) return { min: null, max: null };
+    if (nums.length === 1) return { min: null, max: nums[0] };
+    return { min: nums[0], max: nums[nums.length - 1] };
+}
+
+function cancelFreq() {
+    selClusters = {};
+    selGpu = null;
+    renderFreqSlots();
+    renderSched();
+    checkStatus();
+}
+
+// v14.1：恢复下方二次确认按钮的可用态计算（无任何选中时禁用“应用并永久保存”）
+function checkApplyBtn() {
+    const b = document.getElementById('apply-freq-btn');
+    if (b) b.disabled = !(selGpu !== null || Object.keys(selClusters).length > 0);
+}
+
+// v14.1：二次确认写盘 —— 点击“应用并永久保存”才写 conf + LOCK 触发后台应用
+async function applyFreq() {
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    const cmds = [];
+    let manualChanged = false;
+    for (let i in selClusters) {
+        const pk = clusterPickSummary(selClusters[i]);
+        if (pk.max === null) continue;
+        manualChanged = true;
+        const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
+        if (!cores.length) cores.push(i == 0 ? 0 : 6);
+        const targetMax = pk.max;
+        const targetMin = pk.min; // null = 只选了 1 个磁贴（只限最高），最低写 0 = 无限制
+        confText = setConfKey(confText, `CLUSTER_${i}_MAX`, targetMax);
+        modConf[`CLUSTER_${i}_MAX`] = String(targetMax);
+        if (targetMin === null) {
+            confText = setConfKey(confText, `CLUSTER_${i}_MIN`, '0');
+            modConf[`CLUSTER_${i}_MIN`] = '0';
+        } else {
+            confText = setConfKey(confText, `CLUSTER_${i}_MIN`, targetMin);
+            modConf[`CLUSTER_${i}_MIN`] = String(targetMin);
+        }
+        // 写入顺序：先最高后最低；最低为 0 时运行时取该核 cpuinfo_min_freq，避免写入非法 0
+        cores.forEach(c => {
+            const dir = `/sys/devices/system/cpu/cpu${c}/cpufreq`;
+            const minCmd = (targetMin !== null && targetMin > 0)
+                ? `echo ${targetMin} > ${dir}/scaling_min_freq`
+                : `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
+            cmds.push(`chmod 644 ${dir}/scaling_min_freq ${dir}/scaling_max_freq 2>/dev/null; echo ${targetMax} > ${dir}/scaling_max_freq; ${minCmd}`);
+        });
+    }
+    // v14.1：回退 v14.1 口径 —— 设置最低频率不再自动关闭性能压制
+    // （v14.1「设最低频率即自动切回均衡（原厂）」联动已移除）
+    if (selGpu) {
+        confText = setConfKey(confText, 'GPU_MAX', selGpu);
+        modConf.GPU_MAX = selGpu;
+        const gpuPath = modConf.GPU_PATH || "/sys/class/kgsl/kgsl-3d0";
+        cmds.push(`chmod 644 ${gpuPath}/max_gpuclk ${gpuPath}/max_freq 2>/dev/null; echo ${selGpu} > ${gpuPath}/max_gpuclk; echo ${selGpu} > ${gpuPath}/max_freq`);
+    }
+    if (manualChanged) {
+        confText = setConfKey(confText, 'CURRENT_PROFILE', 'custom');
+        modConf.CURRENT_PROFILE = 'custom';
+        // v14.1：手动改写集群频率 = 档位与磁贴互斥 —— 日用档记录（TIER_DAY_MODE）写空，
+        // 全局限频页日用档 4 个按钮取消高亮，全局限频页 / 运行状态页的“全局日用档”统一显示“自定义”
+        confText = setConfKey(confText, 'TIER_DAY_MODE', '');
+        modConf.TIER_DAY_MODE = '';
+    }
+    cmds.push(notifyConfigCmd());
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ` + cmds.join(' ; '));
+    // v14.1（修复6）：前台操作埋点（手动限频）
+    const _fparts = [];
+    for (let i in selClusters) {
+        const pk = clusterPickSummary(selClusters[i]);
+        if (pk.max !== null) _fparts.push('集群' + i + ' 最高' + fmtFreq1(pk.max) + (pk.min !== null ? '/最低' + fmtFreq1(pk.min) : ''));
+    }
+    if (selGpu) _fparts.push('GPU 最高' + fmtGpu(selGpu));
+    logUserAction('手动限频应用并保存：' + (_fparts.length ? _fparts.join('，') : '无频率变更'));
+    showToast('已应用并永久保存', 'ok');
+    selClusters = {};
+    selGpu = null;
+    await renderFreqSlots();
+    renderSched();
+    checkStatus();
+}
+
+function setConfKey(text, key, val) {
+    const re = new RegExp('^' + key + '=.*', 'm');
+    if (re.test(text)) return text.replace(re, key + '=' + val);
+    return text.replace(/\s*$/, '') + '\n' + key + '=' + val + '\n';
+}
+
+// ==================== v14.1：一键默认档位（仅 CPU 两集群，绝不触碰 GPU）====================
+// 集群 0 = 大核（cpu0-5）、集群 1 = 超大核（cpu6-7）；单位 kHz；数值写死内置，默认取 8E5
+const TIER_TABLE = {
+    '8E5': {
+        day:  { powersave: [1900800, 1977600], balance: [2496000, 2880000], performance: [2745600, 3129600], fast: [3398400, 4262400] },
+        game: { powersave: [2112000, 2668800], balance: [2745600, 3398400], performance: [3033600, 3648000], fast: [3513600, 4339200] }
+    },
+    '8E': {
+        day:  { powersave: [1958400, 1996800], balance: [2400000, 2841600], performance: [2918400, 3283200], fast: [3321600, 4089600] },
+        game: { powersave: [2227200, 2649600], balance: [2918400, 3283200], performance: [3072000, 3513600], fast: [3532800, 4320000] }
+    }
+};
+const TIER_LABEL = { powersave: '省电', balance: '均衡', performance: '性能', fast: '极速' };
+let tierPlat = '';
+
+function tierAvailNums(i) {
+    const str = hwConf[`CLUSTER_${i}_AVAIL_FREQS`] || '';
+    return String(str).split(/[\s,]+/).filter(Boolean).map(Number).filter(n => !isNaN(n) && n > 0).sort((a, b) => a - b);
+}
+
+// 取"不超过目标值的最大可用频率"；目标超过本机硬件最高 → 取硬件最高并标记越界
+function tierClamp(target, avail) {
+    if (!avail.length) return { val: target, clamped: false };
+    const hwTop = avail[avail.length - 1];
+    if (target >= hwTop) return { val: hwTop, clamped: target > hwTop };
+    let best = avail[0];
+    for (let k = 0; k < avail.length; k++) { if (avail[k] <= target) best = avail[k]; else break; }
+    return { val: best, clamped: false };
+}
+
+async function detectTierPlatform() {
+    if (tierPlat) return tierPlat;
+    const r = await execShell('getprop ro.board.platform; getprop ro.soc.model; getprop ro.soc.manufacturer; getprop ro.product.board; grep -iE "hardware|model name" /proc/cpuinfo 2>/dev/null | head -n 4');
+    const s = String(r.out || '').toLowerCase();
+    let plat = '';
+    if (/sm8850|8e5|8 *elite *gen *5|gen5/.test(s)) plat = '8E5';
+    else if (/sm8750|sun|pineapple|gen4|8 *elite/.test(s)) plat = '8E';
+    if (!plat) {
+        const a1 = tierAvailNums(1);
+        if (a1.length) plat = (a1[a1.length - 1] >= 4339200) ? '8E5' : '8E';
+        else plat = '8E5';
+    }
+    tierPlat = plat;
+    return plat;
+}
+
+async function applyDefaultTier(kind, tier) {
+    const plat = await detectTierPlatform();
+    const table = TIER_TABLE[plat] || TIER_TABLE['8E5'];
+    const vals = (table[kind] || {})[tier];
+    if (!vals) { showToast('档位数据缺失，未做任何改动', 'fail'); return; }
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    const cmds = [];
+    const applied = [];
+    const clampedNotes = [];
+    for (let i = 0; i < clusterCount && i < vals.length; i++) {
+        const cName = (i === 0) ? '大核' : (i === 1 ? '超大核' : ('集群' + i));
+        const c = tierClamp(vals[i], tierAvailNums(i));
+        // 日用档 → CLUSTER_i_MAX（除白名单外的全局日常限频）；游戏白名单档 → CLUSTER_i_GAME_MAX（白名单运行时）
+        const key = (kind === 'day') ? `CLUSTER_${i}_MAX` : `CLUSTER_${i}_GAME_MAX`;
+        confText = setConfKey(confText, key, c.val);
+        modConf[key] = String(c.val);
+        // v14.1：档位只限最高 —— 同集群最低一律写 0（= 无限制，交回原厂），任何“单值”路径都不得产生最小值
+        confText = setConfKey(confText, `CLUSTER_${i}_MIN`, '0');
+        modConf[`CLUSTER_${i}_MIN`] = '0';
+        applied.push(`${cName} ${fmtFreq1(c.val)}`);
+        if (c.clamped) clampedNotes.push(`${cName}本机最高 ${Math.round(c.val / 1000)}MHz，已按最高值应用`);
+        // 日用档立即生效（只限最高频率，最低频率交回原厂 = 无限制）；游戏白名单档只写 conf，由 service 在白名单应用运行时应用
+        if (kind === 'day') {
+            const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
+            if (!cores.length) cores.push(i === 0 ? 0 : 6);
+            cores.forEach(core => {
+                const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                // v14.1：最低无限制同步生效 —— scaling_min_freq 交回本核原厂最低（cpuinfo_min_freq）
+                const nm = `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
+                cmds.push(`chmod 644 ${dir}/scaling_min_freq ${dir}/scaling_max_freq 2>/dev/null; echo ${c.val} > ${dir}/scaling_max_freq; ${nm}`);
+            });
+        }
+    }
+    // v14.1：档位模式持久化（日用 / 游戏白名单档），供各处“当前档位”状态显示与按钮高亮
+    const modeKey = (kind === 'day') ? 'TIER_DAY_MODE' : 'TIER_GAME_MODE';
+    confText = setConfKey(confText, modeKey, tier);
+    modConf[modeKey] = tier;
+    cmds.push(notifyConfigCmd());
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ` + cmds.join(' ; '));
+    let gameNowTxt = '';
+    if (kind === 'game') {
+        // v14.1：游戏白名单档刷入即生效 —— 若当前正处于游戏白名单应用运行中（state=game），立即写入内核
+        const st = ((await execShell(`cat ${STATE_FILE_PATH} 2>/dev/null`)).out || '').trim().split(' ')[0];
+        if (st === 'game') {
+            const gcmds = [];
+            for (let i = 0; i < clusterCount && i < vals.length; i++) {
+                const c = tierClamp(vals[i], tierAvailNums(i));
+                const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
+                if (!cores.length) cores.push(i === 0 ? 0 : 6);
+                cores.forEach(core => {
+                    const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                    const nm = `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
+                    gcmds.push(`chmod 644 ${dir}/scaling_min_freq ${dir}/scaling_max_freq 2>/dev/null; echo ${c.val} > ${dir}/scaling_max_freq; ${nm}`);
+                });
+            }
+            if (gcmds.length) await execShell(gcmds.join(' ; '));
+            gameNowTxt = '；当前游戏白名单运行中，已即时写入生效';
+        }
+    }
+    const kindTxt = (kind === 'day') ? '日用' : '游戏';
+    let msg = `已应用 骁龙${plat}·${kindTxt}·${TIER_LABEL[tier] || tier}（${applied.join(' / ')}）`;
+    if (clampedNotes.length) msg += '；' + clampedNotes.join('；');
+    msg += gameNowTxt;
+    logUserAction('一键默认档位：骁龙' + plat + '·' + kindTxt + '·' + (TIER_LABEL[tier] || tier) + '（' + applied.join('，') + '）');
+    showToast(msg, clampedNotes.length ? 'warn' : 'ok');
+    selClusters = {};
+    selGpu = null;
+    await renderFreqSlots();
+    renderSched();
+    checkStatus();
+}
+
+// ==================== v14.1：游戏白名单档一键恢复原厂（无限制）====================
+async function resetGameTier() {
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    for (let i = 0; i < clusterCount; i++) {
+        confText = setConfKey(confText, `CLUSTER_${i}_GAME_MAX`, '0');
+        modConf[`CLUSTER_${i}_GAME_MAX`] = '0';
+    }
+    confText = setConfKey(confText, 'TIER_GAME_MODE', '');
+    modConf.TIER_GAME_MODE = '';
+    const cmds = [notifyConfigCmd()];
+    // 若当前正处于游戏白名单运行中，立即恢复原厂最高频率
+    const st = ((await execShell(`cat ${STATE_FILE_PATH} 2>/dev/null`)).out || '').trim().split(' ')[0];
+    let nowTxt = '';
+    if (st === 'game') {
+        for (let i = 0; i < clusterCount; i++) {
+            const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
+            if (!cores.length) cores.push(i === 0 ? 0 : 6);
+            cores.forEach(core => {
+                const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                cmds.push(`chmod 644 ${dir}/scaling_max_freq 2>/dev/null; MX=$(cat ${dir}/cpuinfo_max_freq 2>/dev/null); [ -n "$MX" ] && echo $MX > ${dir}/scaling_max_freq`);
+            });
+        }
+        nowTxt = '；当前游戏白名单运行中，已即时恢复原厂';
+    }
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ` + cmds.join(' ; '));
+    showToast('游戏白名单档已恢复无限制' + nowTxt, 'ok');
+    selClusters = {};
+    selGpu = null;
+    await renderFreqSlots();
+    renderSched();
+    checkStatus();
+}
+
+// ==================== v14.1：游戏白名单档 GPU 上限下拉（独立控制，选择即生效，默认不限制）====================
+// 可用 GPU 频率列表（Hz，升序；与 module.conf 中 GPU_MAX / hardware_freqs.conf 的 GPU_AVAIL_FREQS 同单位）——来源 hardware_freqs.conf 的 GPU_AVAIL_FREQS
+function gpuAvailNums() {
+    return (hwConf.GPU_AVAIL_FREQS || '').split(/[\s,]+/).filter(Boolean)
+        .map(v => parseInt(v) || 0).filter(v => v > 0).sort((a, b) => a - b);
+}
+// module.conf 中持久化的游戏白名单档 GPU 上限（0 / 空 = 不限制）
+function gpuGameCfgNum() {
+    return parseInt(modConf.GPU_GAME_MAX || '0') || 0;
+}
+// 与 service.sh apply_game_mode 同一套钳制语义：在可用表内取 <= 配置值的最大频率（就近向下）
+function gpuClampDown(v, list) {
+    let best = 0;
+    (list || []).forEach(f => { if (f <= v && f > best) best = f; });
+    return best;
+}
+// 与 service.sh 完全一致的目标值：表中就近向下；低于表内最小档则取最小档；表为空则用原配置值
+function gpuClampTarget(v, list) {
+    const best = gpuClampDown(v, list);
+    if (best > 0) return best;
+    return (list && list.length) ? list[0] : v;
+}
+// 游戏白名单档实际生效的 GPU 上限（Hz）；0 = 不限制（游戏模式写原厂最高）
+function gpuGameEffNum() {
+    const conf = gpuGameCfgNum();
+    if (conf <= 0) return 0;
+    return gpuClampTarget(conf, gpuAvailNums());
+}
+// 生效值文案：沿用全局限频页最下面 GPU 生效值样式（同一 fmtFreq1）
+function gpuGameEffText() {
+    const eff = gpuGameEffNum();
+    return eff > 0 ? fmtGpu(eff) : '无限制';
+}
+// v14.1：日用档 GPU 上限（module.conf GPU_MAX，0 / 空 = 不限制）
+function gpuDayCfgNum() {
+    return parseInt(modConf.GPU_MAX || '0') || 0;
+}
+// v14.1：日用档实际生效的 GPU 上限（Hz）；0 = 不限制。service.sh apply_normal 直接写入配置值（页面写入时已限定为表内值），
+// 若配置值不在可用表内则按就近向下口径显示，避免与游戏白名单档口径不一致
+function gpuDayEffNum() {
+    const conf = gpuDayCfgNum();
+    if (conf <= 0) return 0;
+    const list = gpuAvailNums();
+    if (list && list.length && list.indexOf(conf) < 0) return gpuClampTarget(conf, list);
+    return conf;
+}
+function gpuDayEffText() {
+    const eff = gpuDayEffNum();
+    return eff > 0 ? fmtGpu(eff) : '无限制';
+}
+// v14.1：档位状态卡内的 GPU 状态行（kind: 'day' = 日用档 / 'game' = 游戏白名单档），排版与 tierClusterRowHtml 一致（左标签右绿色值）
+function gpuStatusRowHtml(kind) {
+    // v14.1：全部原厂（unlock）下 GPU 上限行显示「无限制」
+    const txt = (rtState === 'unlock') ? '无限制' : ((kind === 'game') ? gpuGameEffText() : gpuDayEffText());
+    return `<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;"><span>GPU 上限</span><span style="color:var(--ok);text-align:right;">${txt}</span></div>`;
+}
+// 渲染下拉（不限制置顶 + 频率升序）；v14.1：生效值文案已移除，改由「当前状态」卡与游戏白名单页状态卡统一展示
+function renderGameGpuSection() {
+    const list = gpuAvailNums();
+    const conf = gpuGameCfgNum();
+    const sel = document.getElementById('game-gpu-select');
+    if (sel) {
+        const opts = ['<option value="0">不限制</option>']
+            .concat(list.map(f => `<option value="${f}">${fmtGpu(f)}</option>`)).join('');
+        if (sel.dataset.sig !== opts) { sel.innerHTML = opts; sel.dataset.sig = opts; }
+        // 选中态与生效值口径一致：表内取就近向下档；配置值不在表内时落到实际生效档，避免下拉与生效值显示矛盾
+        const target = conf > 0 ? gpuClampTarget(conf, list) : 0;
+        sel.value = (target > 0 && list.indexOf(target) >= 0) ? String(target) : '0';
+    }
+}
+// 下拉 change → 立即生效（无二次确认）：写 GPU_GAME_MAX + LOCK；state=game 时立即写内核
+async function applyGameGpuLimit(val) {
+    const v = String(parseInt(val) || 0);
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    confText = setConfKey(confText, 'GPU_GAME_MAX', v);
+    if (v === '0') delete modConf.GPU_GAME_MAX; else modConf.GPU_GAME_MAX = v;
+    const cmds = [notifyConfigCmd()];
+    const gpuPath = modConf.GPU_PATH || '/sys/class/kgsl/kgsl-3d0';
+    const st = ((await execShell(`cat ${STATE_FILE_PATH} 2>/dev/null`)).out || '').trim().split(' ')[0];
+    let nowTxt = '';
+    if (st === 'game') {
+        const list = gpuAvailNums();
+        let target = 0;
+        target = parseInt(v) > 0
+            ? gpuClampTarget(parseInt(v) || 0, list)
+            : (list.length ? list[list.length - 1] : 0);
+        if (target > 0) cmds.push(`N=""; for n in max_gpuclk max_freq gpu_max_freq clock; do [ -e ${gpuPath}/$n ] && N=${gpuPath}/$n; done; [ -n "$N" ] && { chmod 644 "$N" 2>/dev/null; echo ${target} > "$N"; }`);
+        nowTxt = '；当前游戏白名单运行中，已即时写入生效';
+    }
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ` + cmds.join(' ; '));
+    showToast((v === '0' ? '游戏白名单档 GPU 已设为不限制' : ('游戏白名单档 GPU 上限已设为 ' + fmtGpu(v))) + nowTxt, 'ok');
+    renderGameGpuSection();
+    renderTierStatus();
+}
+
+// ==================== 调度器（schedutil / walt rate_limit）====================
+const SCHED_PROFILES_PATH = MODDIR + '/sched_profiles.conf';
+const SCHED_UP_MIN = 100, SCHED_UP_MAX = 50000;
+const SCHED_DOWN_MIN = 200, SCHED_DOWN_MAX = 100000;
+const SCHED_UP_FALLBACK = 1000, SCHED_DOWN_FALLBACK = 2000;
+const SCHED_ABS_UP_MAX = 50000, SCHED_ABS_DOWN_MAX = 100000;
+// ZERO_BASE=0：以原厂值为 100% 基准的百分比档位
+const SCHED_FIXED = [
+    ['power_save', '省电', 250, 50, '升频迟钝 · 省电'],
+    ['balance', '均衡（原厂）', 100, 100, '等于原厂 · 零改动'],
+    ['performance', '性能', 50, 200, '升频积极 · 保性能']
+];
+// ZERO_BASE=1：原厂 up/down 均为 0（不限速）时使用的绝对值档位
+const SCHED_ABS = [
+    ['power_save', '省电', 3000, 500, '升频迟钝 + 快速降频'],
+    ['balance', '均衡（原厂）', 0, 0, '不限速，与原厂完全一致'],
+    ['performance', '性能', 0, 3000, '升频全速 + 降频迟钝']
+];
+let schedProfiles = {};
+
+async function loadSchedProfiles() {
+    const r = await execShell('cat ' + SCHED_PROFILES_PATH + ' 2>/dev/null');
+    schedProfiles = parseConf(r.out);
+    renderSched();
+}
+
+// 原厂 up/down 均为 0 -> 绝对值档位模式
+function schedZeroBase() {
+    return (modConf.SCHED_ZERO_BASE || '0') === '1';
+}
+
+function schedFixedOf(key) {
+    return (schedZeroBase() ? SCHED_ABS : SCHED_FIXED).find(p => p[0] === key);
+}
+
+// ZERO_BASE=0：原厂值 × 百分比（仅原厂值缺失时才用兜底基准）
+function calcUs(orig, pct, kind) {
+    let base = parseInt(orig);
+    if (isNaN(base) || base <= 0) base = (kind === 'up') ? SCHED_UP_FALLBACK : SCHED_DOWN_FALLBACK;
+    let v = Math.round(base * pct / 100);
+    const lo = (kind === 'up') ? SCHED_UP_MIN : SCHED_DOWN_MIN;
+    const hi = (kind === 'up') ? SCHED_UP_MAX : SCHED_DOWN_MAX;
+    let clamped = false;
+    if (v < lo) { v = lo; clamped = true; }
+    if (v > hi) { v = hi; clamped = true; }
+    return { val: v, clamped: clamped };
+}
+
+// 绝对值：0 = 不限速，原样保留（只有超上限才钳制）
+function clampAbs(v, kind) {
+    let n = parseInt(v);
+    if (isNaN(n) || n < 0) n = 0;
+    const hi = (kind === 'up') ? SCHED_ABS_UP_MAX : SCHED_ABS_DOWN_MAX;
+    let clamped = false;
+    if (n > hi) { n = hi; clamped = true; }
+    return { val: n, clamped: clamped };
+}
+
+function fmtUs(v) {
+    const n = parseInt(v) || 0;
+    return n === 0 ? '不限速(0)' : (n + 'us');
+}
+
+// v14.1：运行状态页【5】专用口径 —— 释放/压制场景按数值直显（0 → 0us），不套「不限速」文案
+function fmtUsRaw(v) {
+    return (parseInt(v) || 0) + 'us';
+}
+
+function schedOrig(i) {
+    return {
+        up: parseInt(modConf[`CLUSTER_${i}_UP_ORIG`] || '0') || 0,
+        down: parseInt(modConf[`CLUSTER_${i}_DOWN_ORIG`] || '0') || 0
+    };
+}
+
+function schedClusterName(i) {
+    return clusterCount === 2 ? (i === 0 ? '小核' : '大核') : ('集群' + i);
+}
+
+function schedNodeShort(p) {
+    if (!p) return '未探测';
+    const dir = /\/walt\/?$/.test(p) ? 'walt' : 'schedutil';
+    let m = p.match(/policy(\d+)/);
+    if (m) return 'policy' + m[1] + '/' + dir;
+    m = p.match(/cpu(\d+)\/cpufreq/);
+    if (m) return 'cpu' + m[1] + '/cpufreq/' + dir;
+    return '全局 ' + dir;
+}
+
+function schedModeText() {
+    if (modConf.SCHED_PARAM_MODE === 'dual') return 'up+down 双参数';
+    if (modConf.SCHED_PARAM_MODE === 'single') return '单一 rate_limit';
+    return '未探测到可调参数';
+}
+
+// 某档位 / 某集群 / 某方向的目标值
+function schedTarget(key, i, kind) {
+    if (schedZeroBase()) {
+        const f = SCHED_ABS.find(p => p[0] === key);
+        return clampAbs(f ? (kind === 'up' ? f[2] : f[3]) : 0, kind);
+    }
+    const f = SCHED_FIXED.find(p => p[0] === key) || SCHED_FIXED[1];
+    const o = schedOrig(i);
+    return calcUs(kind === 'up' ? o.up : o.down, kind === 'up' ? f[2] : f[3], kind);
+}
+
+// 自定义档 per-cluster 配置键
+function schedCustomKey(i, kind) {
+    return `CLUSTER_${i}_CUSTOM_${kind === 'up' ? 'UP' : 'DOWN'}`;
+}
+
+// 自定义档某集群当前值（绝对值 us）
+// 取值优先级：CLUSTER_i_CUSTOM_* -> 旧全局 SCHED_CUSTOM_*（升级回退）-> ZERO_BASE=1 取 0 / 否则按旧百分比键换算
+function customAbsValue(kind, i) {
+    if (i === undefined || i === null) i = 0;
+    const rawPerCluster = modConf[schedCustomKey(i, kind)];
+    const raw = (rawPerCluster === undefined || rawPerCluster === null || String(rawPerCluster).trim() === '')
+        ? (kind === 'up' ? modConf.SCHED_CUSTOM_UP : modConf.SCHED_CUSTOM_DOWN)
+        : rawPerCluster;
+    if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+        const n = parseInt(raw);
+        if (!isNaN(n)) return clampAbs(n, kind).val;
+    }
+    if (schedZeroBase()) return 0;
+    const o = schedOrig(i);
+    const pct = parseInt(kind === 'up' ? (modConf.SCHED_CUSTOM_UP_PCT || '100') : (modConf.SCHED_CUSTOM_DOWN_PCT || '100')) || 100;
+    return calcUs(kind === 'up' ? o.up : o.down, pct, kind).val;
+}
+
+function schedProfileInfo(i) {
+    if (i === undefined || i === null) i = 0;
+    const key = modConf.SCHED_PROFILE || 'balance';
+    if (key === 'custom') {
+        return { key: key, name: '自定义', abs: true, up: customAbsValue('up', i), down: customAbsValue('down', i) };
+    }
+    if (schedZeroBase()) {
+        const f = SCHED_ABS.find(p => p[0] === key) || SCHED_ABS[1];
+        return { key: f[0], name: f[1], abs: true, up: f[2], down: f[3] };
+    }
+    const f = SCHED_FIXED.find(p => p[0] === key) || SCHED_FIXED[1];
+    return { key: f[0], name: f[1], abs: false, up: f[2], down: f[3] };
+}
+
+function schedProfileBrief() {
+    const key = modConf.SCHED_PROFILE || 'balance';
+    if (key === 'custom') {
+        // 自定义档按集群分别展示 up/down
+        const parts = [];
+        for (let i = 0; i < clusterCount; i++) {
+            parts.push(schedClusterName(i) + ' up ' + fmtUs(customAbsValue('up', i)) + ' / down ' + fmtUs(customAbsValue('down', i)));
+        }
+        return '自定义（' + parts.join('；') + '）';
+    }
+    const p = schedProfileInfo();
+    if (p.abs) return p.name + '（up ' + fmtUs(p.up) + ' / down ' + fmtUs(p.down) + '）';
+    return p.name + '（up ' + p.up + '% / down ' + p.down + '%）';
+}
+
+// v14.1：顶部提示条（原 schedHlpText）已按需求一移除，不再渲染 #sched-hlp。
+
+// ==================== v14.1：性能压制（仅与本节四个调度模式互斥 · 仅针对 CPU）====================
+// 说明：完全用 JZzz 自身脚本（service.sh 的 apply_suppress）实现，不引入任何第三方二进制。
+// v14.1：前置口径 —— 全局日用档位和游戏白名单档位均为一键默认档位
+// （即日用档各集群最低频率均为「无限制」，且游戏白名单档已选中省电 / 均衡 / 性能 / 极速之一）。
+const SUPPRESS_TIER_VALID = ['powersave', 'balance', 'performance', 'fast'];
+
+function perfSuppressOn() {
+    return (modConf.PERF_SUPPRESS || '0') === '1';
+}
+
+// v14.1：压制会话是否成立 —— 与 service.sh apply_suppress 的生效分支严格对齐：
+//   ① 压制开关开启（PERF_SUPPRESS=1）；② 当前 state=normal（日常限频）或 state=game（游戏白名单期），
+//      rtState 由 checkStatus 同步；③ 开启前置满足（日用档各集群未设最低频率 + 游戏白名单档已选省电/均衡/性能/极速）。
+//   只有三者同时满足，service.sh 才会把 rate_limit 写为软化值；否则一律释放回原厂 0/0，UI 亦须按原厂值显示。
+// v14.1：游戏白名单期（state=game）同样纳入压制生效范围 —— 压制基准取「游戏白名单档上限」，
+//   后台 apply_suppress 与前端会话判定必须同口径，否则会出现「游戏期已压制、UI 却显示已挂起」的反向矛盾。
+function perfSuppressSession() {
+    return perfSuppressOn() && (rtState === 'normal' || rtState === 'game') && suppressPrecheck().ok;
+}
+
+// v14.1：刷新压制运行状态 —— 唯一判据为配置开关 PERF_SUPPRESS==1
+// 【真机未生效修复】旧版以 suppress_state 文件的 LEVEL 字段为判据，该文件由 service.sh 仅在压制
+// 真正写入时生成/更新；服务未运行、非日常模式、读取超时或失败时 LEVEL 缺失，判定恒为 false，
+// 导致三页「<模式名>（性能压制）」文案在真机上从不出现。现改以开关为准（确定性、无需文件 IO）。
+// v14.1：压制生效范围已扩展至游戏白名单期（state=game），本判据同样覆盖该态 ——
+//   game 态真实生效时，白名单档位标题后缀「（性能压制）」正常出现，不再是此前的「后台压制 / UI 不显示」。
+async function refreshSuppressRuntime() {
+    suppressRuntimeActive = perfSuppressOn();
+}
+
+// v14.1：性能压制进行中的状态文案（调度器页「当前状态」与运行状态页【5】「当前档位」共用同一函数，
+// 保证两处文字完全一致；软化已开启显示软化值，未开启显示已释放为原厂）
+function perfSuppressStatusText() {
+    // v14.1：会话不成立（非日常模式 / 开启前置不满足）时 service.sh 已把 rate_limit 释放回原厂 0/0，
+    //   文案必须如实反映「压制已挂起、当前为原厂值」，否则会与节点实际回读值冲突（目标软化值 vs 实际 0）。
+    if (!perfSuppressSession()) {
+        const reason = (rtState !== 'normal' && rtState !== 'game') ? '当前非日常限频 / 游戏白名单状态' : '开启前置不满足';
+        return '性能压制已开启（' + reason + '，压制已挂起，rate_limit 为原厂 0/0）';
+    }
+    const soft = suppressRateOn();
+    // v14.1：压制基准随模式切换 —— 日常限频（normal）按日用档上限；游戏白名单期（game）按游戏档上限。
+    //   两态下软化项均为该会话内的稳定项（与负载等级无关），故沿用同一「软化 / 已释放」文案分支。
+    const baseTxt = (rtState === 'game')
+        ? '游戏白名单期，压制基准=游戏白名单档上限'
+        : '日常限频，压制基准=日用档上限';
+    return '性能压制生效中｜' + baseTxt + '（rate_limit ' + (soft
+        ? ('已软化为 up ' + suppressRateUp() + 'us / down ' + suppressRateDown() + 'us')
+        : '已释放为原厂 0/0') + '）';
+}
+
+function suppressPrecheck() {
+    let minOk = true;
+    for (let i = 0; i < clusterCount; i++) {
+        if ((parseInt(modConf[`CLUSTER_${i}_MIN`] || '0') || 0) > 0) { minOk = false; break; }
+    }
+    const gameOk = SUPPRESS_TIER_VALID.indexOf(String(modConf.TIER_GAME_MODE || '').trim()) >= 0;
+    return { minOk: minOk, gameOk: gameOk, ok: (minOk && gameOk) };
+}
+
+function suppressMissText(pc) {
+    const miss = [];
+    if (!pc.minOk) miss.push('全局限频 → 日用档仍有集群设置了最低频率（需全部为「无限制」）');
+    if (!pc.gameOk) miss.push('游戏白名单档尚未选中省电 / 均衡 / 性能 / 极速任一档位');
+    return miss.join('；');
+}
+
+function suppressRatioText() {
+    const low = parseInt(modConf.SUPPRESS_LOW_RATIO || '60') || 60;
+    const mid = parseInt(modConf.SUPPRESS_MID_RATIO || '80') || 80;
+    return '低负载 ×' + low + '% · 中负载 ×' + mid + '% · 高负载放行';
+}
+
+// ---- v14.1：提频速率软化（借鉴若晴 v4.2：只放慢 rate_limit，不涉及任何控核）----
+function suppressRateOn() {
+    const v = modConf.SUPPRESS_RATE_EN;
+    return (v === undefined || v === '') ? true : (String(v) === '1');
+}
+function suppressRateUp() { return parseInt(modConf.SUPPRESS_UP_RATE || '1000') || 0; }
+function suppressRateDown() { return parseInt(modConf.SUPPRESS_DOWN_RATE || '500') || 0; }
+
+async function writeSuppressRateConf(en, up, dn) {
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    confText = setConfKey(confText, 'SUPPRESS_RATE_EN', en);
+    confText = setConfKey(confText, 'SUPPRESS_UP_RATE', String(up));
+    confText = setConfKey(confText, 'SUPPRESS_DOWN_RATE', String(dn));
+    modConf.SUPPRESS_RATE_EN = en;
+    modConf.SUPPRESS_UP_RATE = String(up);
+    modConf.SUPPRESS_DOWN_RATE = String(dn);
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ${notifyConfigCmd()}`);
+}
+
+function toggleSuppressRate(e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const on = suppressRateOn();
+    writeSuppressRateConf(on ? '0' : '1', suppressRateUp(), suppressRateDown()).then(() => {
+        logUserAction('性能压制提频速率软化：' + (on ? '关闭' : '开启'));
+        showToast(on ? '已关闭提频速率软化（rate_limit 恢复原厂）' : '已开启提频速率软化（进入压制后生效）', 'ok');
+        renderSched(); checkStatus();
+    });
+}
+
+function applySuppressRateInput(e) {
+    if (e && e.stopPropagation) e.stopPropagation();
+    const upEl = document.getElementById('sup-rate-up');
+    const dnEl = document.getElementById('sup-rate-down');
+    let up = parseInt(upEl ? upEl.value : '') || 0;
+    let dn = parseInt(dnEl ? dnEl.value : '') || 0;
+    up = Math.max(0, Math.min(50000, up));
+    dn = Math.max(0, Math.min(100000, dn));
+    if (upEl) upEl.value = up;
+    if (dnEl) dnEl.value = dn;
+    writeSuppressRateConf(suppressRateOn() ? '1' : '0', up, dn).then(() => {
+        logUserAction('性能压制提频速率：up=' + up + 'us down=' + dn + 'us');
+        showToast('提频速率已保存（up=' + up + 'us / down=' + dn + 'us）', 'ok');
+        // v14.1：【修复】保存后即时刷新 —— 原实现只调 checkStatus()，调度器页性能压制卡内的
+        //   软化数值/说明文案要等下一次状态轮询才更新（表现为「改完数值界面仍是旧值，须手动刷新才变」）。
+        //   这里先重绘调度器页（renderSched 会按最新 modConf 重建卡内数值与文案），再刷新运行状态页。
+        renderSched();
+        checkStatus();
+    });
+}
+
+function suppressRateBoxHtml() {
+    const on = suppressRateOn();
+    const rateTxt = on
+        ? ('放慢提频，让频率慢慢升到被压低的最高频（up ' + suppressRateUp() + 'us / down ' + suppressRateDown() + 'us）')
+        : '已关闭（rate_limit 保持原厂 0/0 不限速）';
+    return `<div onclick="event.stopPropagation()" style="margin-top:10px;padding-top:9px;border-top:1px dashed var(--dim);">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+            <span style="font-size:12px;color:var(--P);font-weight:700;">提频速率软化</span>
+            <span onclick="toggleSuppressRate(event)" style="font-size:12px;cursor:pointer;font-weight:700;color:${on ? 'var(--ok)' : 'var(--dim)'};">${on ? '已开启 ✓' : '已关闭 ✕'}</span>
+        </div>
+        <div style="font-size:11px;color:var(--dim);margin-top:4px;line-height:1.5;">${rateTxt}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:7px;font-size:12px;">
+            <span style="color:var(--dim)">up</span>
+            <input id="sup-rate-up" type="number" min="0" max="50000" value="${suppressRateUp()}" style="width:78px;text-align:center;border:1px solid var(--dim);background:transparent;color:var(--fg);border-radius:6px;padding:3px 5px;">
+            <span style="color:var(--dim)">us</span>
+            <span style="color:var(--dim);margin-left:4px;">down</span>
+            <input id="sup-rate-down" type="number" min="0" max="100000" value="${suppressRateDown()}" style="width:78px;text-align:center;border:1px solid var(--dim);background:transparent;color:var(--fg);border-radius:6px;padding:3px 5px;">
+            <span style="color:var(--dim)">us</span>
+            <span onclick="applySuppressRateInput(event)" style="margin-left:auto;cursor:pointer;color:var(--P);font-weight:700;">保存</span>
+        </div>
+        <div style="font-size:11px;color:var(--dim);margin-top:4px;">0 = 不限速，值越大升频越慢；默认 up=1000 / down=500</div>
+    </div>`;
+}
+
+function perfSuppressCardHtml() {
+    const on = perfSuppressOn();
+    const pc = suppressPrecheck();
+    const selTxt = on ? '<span style="color:var(--ok);font-size:12px;">√ 当前</span>' : '';
+    const stateTxt = on
+        ? ('已开启（' + suppressRatioText() + '）')
+        : (pc.ok ? '点击开启' : '<span style="color:var(--warn)">当前条件不足，暂不可开启</span>');
+    let html = `<div class="card suppression">
+        <button onclick="togglePerfSuppress()" aria-pressed="${on}">
+          <span>按负载调整 CPU 上限</span><b>${on?'已开启':'已关闭'}</b>
+        </button>
+        <p>${on?suppressRatioText():pc.ok?'开启后将替代上方调度模式。':suppressMissText(pc)}</p>
+        <details><summary>提频速率与生效条件</summary>
+        <p>日常档各集群最低频率须设为无限制，游戏档须选择预设档位。低负载时压低 CPU 上限，高负载时放行。开机首分钟和切换应用后的 10 秒内暂缓压制。</p>
+        ${suppressRateBoxHtml()}</details>`;
+    return html + '</div>';
+}
+
+async function togglePerfSuppress() {
+    if (perfSuppressOn()) { await writePerfSuppress('0', '已关闭性能压制（调度器档位可重新选择）'); return; }
+    const pc = suppressPrecheck();
+    if (!pc.ok) { showToast('无法开启性能压制：' + suppressMissText(pc), 'warn'); return; }
+    const rateNote = suppressRateOn()
+        ? ('压制生效时把提频速率软化为 up ' + suppressRateUp() + 'us / down ' + suppressRateDown() + 'us，让频率在被压低的最高频内平缓爬升')
+        : '压制生效时调度器 rate_limit 保持原厂 0/0';
+    showCustomDialog({ title: '开启性能压制', msg: '开启后由后台服务按负载动态压制 CPU 最高频（仅针对 CPU），并' + rateNote + '；本节四个调度模式回到未选中态。确定开启吗？', onConfirm: () => writePerfSuppress('1', '性能压制已开启') });
+}
+
+async function writePerfSuppress(val, msg) {
+    let confText = (await execShell(`cat ${CONF_PATH} 2>/dev/null`)).out || '';
+    confText = setConfKey(confText, 'PERF_SUPPRESS', val);
+    modConf.PERF_SUPPRESS = val;
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} && ${notifyConfigCmd()}`);
+    logUserAction('性能压制：' + (val === '1' ? '已开启' : '已关闭'));
+    showToast(msg, 'ok');
+    renderSched();
+    checkStatus();
+}
+
+function schedAnyFallback() {
+    for (let i = 0; i < clusterCount; i++) {
+        if (modConf[`CLUSTER_${i}_UP_BAK`] === '1' || modConf[`CLUSTER_${i}_DOWN_BAK`] === '1') return true;
+    }
+    return false;
+}
+
+function renderSched() {
+    const el = document.getElementById('sched-container');
+    const infoEl = document.getElementById('sched-info');
+    const curEl = document.getElementById('sched-current');
+    if (!el) return;
+    if ((modConf.SCHED_AVAILABLE || '0') !== '1') {
+        if (infoEl) { infoEl.className = 'card warn-card'; infoEl.innerHTML = '⚠️ 当前内核未提供 schedutil / walt 可调参数，本功能不可用（其余功能不受影响）'; }
+        if (curEl) { curEl.className = 'card warn-card'; curEl.textContent = '当前状态：不可用'; }
+        el.innerHTML = '<div class="empty"><div class="empty-ic">⚙️</div><p>内核未提供 schedutil / walt rate_limit 节点</p></div>';
+        return;
+    }
+    const nodes = [];
+    for (let i = 0; i < clusterCount; i++) {
+        const s = schedNodeShort(modConf[`CLUSTER_${i}_SCHED_PATH`]);
+        if (nodes.indexOf(s) < 0) nodes.push(s);
+    }
+    if (infoEl) {
+        infoEl.className = 'card';
+        infoEl.style.fontWeight = '700';
+        infoEl.style.fontSize = '13px';
+        infoEl.innerHTML = `<details><summary>${escapeHtml(modConf.SCHED_TYPE || '未知')} · ${schedModeText()}</summary>负载追踪 ${escapeHtml(modConf.SCHED_TRACK || '-')}<br>节点 ${escapeHtml(nodes.join(' / '))}</details>`;
+    }
+    // v14.1：调度器页状态卡只显示调度器自身档位（全局挡位 / 白名单挡位已移至全局限频页首）
+    // v14.1：标题统一为「当前状态」；性能压制生效时四个调度模式回到未选中态（互斥范围仅本节四个模式）
+    if (curEl) {
+        curEl.className = 'card ok-card';
+        curEl.textContent = perfSuppressOn()
+            ? ('当前状态：' + perfSuppressStatusText())
+            : ('当前模式 · ' + (modConf.SCHED_PROFILE === 'custom' ? schedProfileBrief() : schedProfileInfo().name));
+    }
+
+    const zero = schedZeroBase();
+    const table = zero ? SCHED_ABS : SCHED_FIXED;
+    const anyBak = schedAnyFallback();
+    // v14.1：性能压制卡片插入到「当前状态」卡与「省电」档之间（不再追加在档位卡之后）
+    let html = '<h3>调度模式</h3>';
+    for (const [key, name, up, down, sub] of table) {
+        // v14.1：性能压制生效时四个调度模式均回到未选中态（互斥语义）
+        const sel = !perfSuppressOn() && key === (modConf.SCHED_PROFILE || '');
+        let rows = '';
+        let clamped = false;
+        for (let i = 0; i < clusterCount; i++) {
+            const o = schedOrig(i);
+            const su = schedTarget(key, i, 'up');
+            const sd = schedTarget(key, i, 'down');
+            if (su.clamped || sd.clamped) clamped = true;
+            const pu = (schedProfiles[`${key}_c${i}_up`] !== undefined) ? (parseInt(schedProfiles[`${key}_c${i}_up`]) || 0) : su.val;
+            const pd = (schedProfiles[`${key}_c${i}_down`] !== undefined) ? (parseInt(schedProfiles[`${key}_c${i}_down`]) || 0) : sd.val;
+            const tail = zero
+                ? ((key === 'balance') ? '=原厂 0/0 · 不限速' : '限速值（原厂 0/0）')
+                : ('原厂 ' + o.up + '/' + o.down);
+            rows += `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--fg2);margin-top:6px;">
+                <span>${schedClusterName(i)} · ${schedNodeShort(modConf[`CLUSTER_${i}_SCHED_PATH`])}</span>
+                <span style="text-align:right;">up ${fmtUs(pu)} / down ${fmtUs(pd)}<br><span style="color:var(--dim);font-size:11px;">${tail}</span></span>
+            </div>`;
+        }
+        const notes = [];
+        if (clamped) notes.push('<span style="color:var(--err)">部分数值超出安全区间已钳制</span>');
+        if (zero) notes.push('<span style="color:var(--dim)">原厂 up/down = 0（不限速），本机按绝对值档位下发</span>');
+        else if (anyBak) notes.push('<span style="color:var(--warn)">原厂值缺失的集群已按基准 1000/2000us 换算</span>');
+        const head = zero
+            ? ('升频 ' + fmtUs(up) + ' ／ 降频 ' + fmtUs(down))
+            : ('升频 ' + up + '% ／ 降频 ' + down + '%');
+        html += `<section class="profile ${sel?'chosen':''}">
+            <button type="button" onclick="applySchedProfile('${key}')" aria-pressed="${sel}">
+                <span class="radio"></span><span><strong>${name}</strong><small>${sub}</small></span>
+                ${sel?'<b>当前</b>':''}
+            </button>
+            <details><summary>${head}</summary>${rows}
+                ${notes.length ? '<p>' + notes.join('<br>') + '</p>' : ''}
+            </details></section>`;
+    }
+    html += '<h3>性能压制</h3>' + perfSuppressCardHtml();
+
+    // v14.1：同上，压制生效时自定义模式也未选中
+    const selC = !perfSuppressOn() && (modConf.SCHED_PROFILE === 'custom');
+    let custRows = '';
+    for (let i = 0; i < clusterCount; i++) {
+        const cu = customAbsValue('up', i);
+        const cd = customAbsValue('down', i);
+        custRows += `<div style="margin-top:12px;padding-top:10px;border-top:1px dashed var(--sf3);">
+            <div style="font-size:12px;color:var(--fg2);font-weight:700;">${schedClusterName(i)} · ${schedNodeShort(modConf[`CLUSTER_${i}_SCHED_PATH`])}</div>
+            <div style="display:flex;gap:10px;margin-top:8px;">
+                <div class="fld" style="flex:1;margin-bottom:0;"><label>up us（0~50000）</label><input type="number" class="g-input" id="sched-custom-up-${i}" min="0" max="50000" value="${cu}" oninput="onSchedCustomInput()"></div>
+                <div class="fld" style="flex:1;margin-bottom:0;"><label>down us（0~100000）</label><input type="number" class="g-input" id="sched-custom-down-${i}" min="0" max="100000" value="${cd}" oninput="onSchedCustomInput()"></div>
+            </div>
+        </div>`;
+    }
+    html += `<div class="card${selC ? ' ok-card' : ''}">
+        <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div style="font-size:16px;font-weight:800;color:var(--fg);">自定义${selC ? ' <span style="color:var(--ok);font-size:12px;">√ 当前</span>' : ''}</div>
+            <span style="font-size:11px;color:var(--dim);">各集群独立设置（绝对值 us，0 = 不限速）</span>
+        </div>
+        ${custRows}
+        <div id="sched-custom-preview" style="margin-top:10px;"></div>
+        <div style="display:flex;gap:10px;margin-top:14px;">
+            <button class="btn bs" style="flex:1;padding:12px;" onclick="setSchedUnlimited()">不限速 (0/0)</button>
+            <button class="btn bs" style="flex:1;padding:12px;" onclick="restoreSchedOrig()">恢复原厂</button>
+            <button class="btn bp" style="flex:1.4;padding:12px;" onclick="applySchedCustom()">应用自定义</button>
+        </div>
+    </div>`;
+    el.innerHTML = html;
+    onSchedCustomInput();
+}
+
+function pctRef(val, orig, kind) {
+    const o = parseInt(orig) || 0;
+    const base = o > 0 ? o : (kind === 'up' ? SCHED_UP_FALLBACK : SCHED_DOWN_FALLBACK);
+    if (!base) return '-';
+    return Math.round((parseInt(val) || 0) / base * 100) + '%';
+}
+
+// 读取某集群某方向的输入框原始值
+function readCustomInput(i, kind) {
+    const el = document.getElementById(`sched-custom-${kind}-${i}`);
+    if (!el) return NaN;
+    return parseInt(el.value);
+}
+
+function onSchedCustomInput() {
+    const box = document.getElementById('sched-custom-preview');
+    if (!box) return;
+    const zero = schedZeroBase();
+    let html = '';
+    let clamped = false;
+    let bad = false;
+    for (let i = 0; i < clusterCount; i++) {
+        const rawUp = readCustomInput(i, 'up');
+        const rawDown = readCustomInput(i, 'down');
+        if (isNaN(rawUp) || rawUp < 0 || rawUp > SCHED_ABS_UP_MAX || isNaN(rawDown) || rawDown < 0 || rawDown > SCHED_ABS_DOWN_MAX) bad = true;
+        const o = schedOrig(i);
+        const su = clampAbs(isNaN(rawUp) ? 0 : rawUp, 'up');
+        const sd = clampAbs(isNaN(rawDown) ? 0 : rawDown, 'down');
+        if (su.clamped || sd.clamped) clamped = true;
+        let ref = '';
+        if (!zero) ref = '（≈ 原厂 up ' + pctRef(su.val, o.up, 'up') + ' / down ' + pctRef(sd.val, o.down, 'down') + '）';
+        html += `<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--fg2);margin-top:4px;"><span>${schedClusterName(i)}</span><span>up ${fmtUs(su.val)} / down ${fmtUs(sd.val)}${ref}</span></div>`;
+    }
+    if (bad) html += '<div style="font-size:12px;color:var(--err);font-weight:700;margin-top:6px;">⚠️ 数值需在 up 0~50000 / down 0~100000 之间</div>';
+    else if (clamped) html += '<div style="font-size:12px;color:var(--err);font-weight:700;margin-top:6px;">⚠️ 部分数值超出安全区间已钳制</div>';
+    box.innerHTML = html;
+}
+
+function schedWriteCmds() {
+    const cmds = [];
+    const mode = modConf.SCHED_PARAM_MODE || 'none';
+    for (let i = 0; i < clusterCount; i++) {
+        const p = modConf[`CLUSTER_${i}_SCHED_PATH`];
+        if (!p) continue;
+        let up = parseInt(modConf[`CLUSTER_${i}_UP`]);
+        let down = parseInt(modConf[`CLUSTER_${i}_DOWN`]);
+        if (isNaN(up)) up = 0;
+        if (isNaN(down)) down = 0;
+        if (mode === 'dual') {
+            cmds.push(`echo ${up} > ${p}/up_rate_limit_us`);
+            cmds.push(`echo ${down} > ${p}/down_rate_limit_us`);
+        } else if (mode === 'single') {
+            cmds.push(`echo ${Math.max(up, down)} > ${p}/rate_limit_us`);
+        }
+    }
+    return cmds;
+}
+
+function pctOfVal(val, i, kind) {
+    const o = schedOrig(i);
+    const base = (kind === 'up' ? o.up : o.down) || (kind === 'up' ? SCHED_UP_FALLBACK : SCHED_DOWN_FALLBACK);
+    let p = Math.round((parseInt(val) || 0) / base * 100);
+    if (p < 10) p = 10;
+    if (p > 1000) p = 1000;
+    return p;
+}
+
+async function writeSchedAll(key, name, upArg, downArg) {
+    const isCustom = (key === 'custom');
+    let confText = (await execShell('cat ' + CONF_PATH + ' 2>/dev/null')).out || '';
+    // 自定义档支持传入数组（按集群分别设置），标量则所有集群同值
+    const pickVal = (arg, i, kind) => {
+        if (Array.isArray(arg)) {
+            const v = parseInt(arg[i]);
+            return clampAbs(isNaN(v) ? 0 : v, kind).val;
+        }
+        return clampAbs(arg, kind).val;
+    };
+    for (let i = 0; i < clusterCount; i++) {
+        let su, sd;
+        if (isCustom) {
+            su = pickVal(upArg, i, 'up');
+            sd = pickVal(downArg, i, 'down');
+            confText = setConfKey(confText, schedCustomKey(i, 'up'), su);
+            confText = setConfKey(confText, schedCustomKey(i, 'down'), sd);
+            modConf[schedCustomKey(i, 'up')] = String(su);
+            modConf[schedCustomKey(i, 'down')] = String(sd);
+        } else {
+            su = schedTarget(key, i, 'up').val;
+            sd = schedTarget(key, i, 'down').val;
+        }
+        confText = setConfKey(confText, `CLUSTER_${i}_UP`, su);
+        confText = setConfKey(confText, `CLUSTER_${i}_DOWN`, sd);
+        modConf[`CLUSTER_${i}_UP`] = String(su);
+        modConf[`CLUSTER_${i}_DOWN`] = String(sd);
+    }
+    if (isCustom) {
+        // 旧全局键同步写主集群值，保持向后兼容
+        const su = pickVal(upArg, 0, 'up');
+        const sd = pickVal(downArg, 0, 'down');
+        confText = setConfKey(confText, 'SCHED_CUSTOM_UP', su);
+        confText = setConfKey(confText, 'SCHED_CUSTOM_DOWN', sd);
+        modConf.SCHED_CUSTOM_UP = String(su);
+        modConf.SCHED_CUSTOM_DOWN = String(sd);
+        if (!schedZeroBase()) {
+            const pu = pctOfVal(su, 0, 'up');
+            const pd = pctOfVal(sd, 0, 'down');
+            confText = setConfKey(confText, 'SCHED_CUSTOM_UP_PCT', pu);
+            confText = setConfKey(confText, 'SCHED_CUSTOM_DOWN_PCT', pd);
+            modConf.SCHED_CUSTOM_UP_PCT = String(pu);
+            modConf.SCHED_CUSTOM_DOWN_PCT = String(pd);
+        }
+    }
+    confText = setConfKey(confText, 'SCHED_PROFILE', key);
+    modConf.SCHED_PROFILE = key;
+    // v14.1/v14.1：选中任一调度档位 → 自动关闭「性能压制」（互斥范围仅本节四个调度模式，
+    //                 不涉及全局限频日用档 / 游戏白名单档与自定义限频条目，此处不触碰 TIER_* / 自定义条目）
+    confText = setConfKey(confText, 'PERF_SUPPRESS', '0');
+    modConf.PERF_SUPPRESS = '0';
+    const cmds = schedWriteCmds();
+    cmds.push(notifyConfigCmd());
+    await execShell(`printf '%s\\n' '${confText.replace(/'/g, "'\\''")}' > ${CONF_PATH} ; ` + cmds.join(' ; '));
+    logUserAction('调度模式切换：' + name + '（已关闭性能压制，互斥）');
+    showToast('已应用「' + name + '」并永久保存', 'ok');
+    renderSched();
+    checkStatus();
+}
+
+function applySchedProfile(key) {
+    const f = schedFixedOf(key);
+    if (!f) return;
+    const detail = schedZeroBase()
+        ? ('up ' + fmtUs(f[2]) + ' / down ' + fmtUs(f[3]))
+        : ('up ' + f[2] + '% / down ' + f[3] + '%');
+    showCustomDialog({ title: '切换调度档位', msg: `确定切换到「${f[1]}」（${detail}）吗？将立即生效并永久保存。`, onConfirm: () => writeSchedAll(f[0], f[1], 0, 0) });
+}
+
+function setSchedUnlimited() {
+    for (let i = 0; i < clusterCount; i++) {
+        const uEl = document.getElementById(`sched-custom-up-${i}`);
+        const dEl = document.getElementById(`sched-custom-down-${i}`);
+        if (uEl) uEl.value = 0;
+        if (dEl) dEl.value = 0;
+    }
+    onSchedCustomInput();
+    applySchedCustom();
+}
+
+function applySchedCustom() {
+    const ups = [], downs = [];
+    for (let i = 0; i < clusterCount; i++) {
+        const up = readCustomInput(i, 'up');
+        const down = readCustomInput(i, 'down');
+        if (isNaN(up) || up < 0 || up > SCHED_ABS_UP_MAX || isNaN(down) || down < 0 || down > SCHED_ABS_DOWN_MAX) {
+            showToast(schedClusterName(i) + ' 数值需在 up 0~50000 / down 0~100000 之间', 'warn');
+            return;
+        }
+        ups.push(up);
+        downs.push(down);
+    }
+    writeSchedAll('custom', '自定义', ups, downs);
+}
+
+function restoreSchedOrig() {
+    const zero = schedZeroBase();
+    const msg = zero ? '确定恢复为原厂值（up/down = 0/0，不限速）吗？' : '确定恢复为原厂值（原厂值 100%）吗？';
+    showCustomDialog({ title: '恢复原厂', msg: msg, onConfirm: () => {
+        if (zero) {
+            for (let i = 0; i < clusterCount; i++) {
+                const uEl = document.getElementById(`sched-custom-up-${i}`);
+                const dEl = document.getElementById(`sched-custom-down-${i}`);
+                if (uEl) uEl.value = 0;
+                if (dEl) dEl.value = 0;
+            }
+        }
+        writeSchedAll('balance', '均衡（原厂）', 0, 0);
+    } });
+}
+
+// ==================== 应用选择器（白名单 / 自定义）====================
+let pickerSel = { game: new Set(), custom: new Set() };
+
+function renderPicker(type) {
+    const listEl = document.getElementById(type + '-picker-list');
+    if (!listEl) return;
+    if (!allApps.length) { listEl.innerHTML = '<div class="empty" style="padding:20px;"><p>应用列表加载中...</p></div>'; return; }
+    const q = ((document.getElementById(type + '-picker-search') || {}).value || '').toLowerCase();
+    const inSet = type === 'game' ? gameSet : customMap;
+    const list = allApps.filter(a => !q || a.pkg.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)).slice(0, 400);
+    if (!list.length) { listEl.innerHTML = '<div class="empty" style="padding:20px;"><p>无匹配应用</p></div>'; return; }
+    listEl.innerHTML = list.map(a => {
+        const sel = pickerSel[type].has(a.pkg);
+        const added = inSet.has(a.pkg);
+        const tag = added ? `<span class="tag ${type==='game'?'t-game':'t-custom'}">${type==='game'?'已白名单':'已自定义'}</span>` : '';
+        return `<div class="aitem${sel?' sel':''}" onclick="togglePick('${type}','${escapeHtml(a.pkg)}')">
+            <div class="achk"><span class="achkm">√</span></div>
+            ${generateIcon(a.icon, a.name, a.pkg, '36px')}
+            <div class="ainf"><div class="aname">${escapeHtml(a.name)}</div><div class="apkg">${escapeHtml(a.pkg)}</div><div class="atags">${tag}</div></div>
+        </div>`;
+    }).join('');
+}
+
+function togglePick(type, pkg) {
+    const s = pickerSel[type];
+    if (s.has(pkg)) s.delete(pkg); else s.add(pkg);
+    renderPicker(type);
+}
+
+function pickerClear(type) {
+    pickerSel[type].clear();
+    renderPicker(type);
+}
+
+async function pickerCommit(type) {
+    const sel = [...pickerSel[type]];
+    if (!sel.length) { showToast('请先选择应用', 'fail'); return; }
+    if (type === 'game') {
+        for (const p of sel) {
+            if (customMap.has(p)) customMap.delete(p);
+            gameSet.set(p, p);
+        }
+        await saveGameList();
+        await saveCustomList();
+        pickerSel[type].clear();
+        renderGameList(); renderCustomList(); renderPicker('game');
+        document.getElementById('bdg-games').textContent = gameSet.size;
+        document.getElementById('bdg-games-inner').textContent = gameSet.size + ' 个';
+        document.getElementById('bdg-custom').textContent = customMap.size;
+        document.getElementById('bdg-custom-inner').textContent = customMap.size + ' 个';
+        logUserAction('白名单新增：' + sel.join('，') + '（当前共 ' + gameSet.size + ' 个）');
+        showToast('已加入白名单', 'ok');
+        checkStatus();
+    } else {
+        const first = sel[0];
+        if (sel.length > 1) showToast('自定义限频一次仅配置一个应用，已取第一个', 'tip');
+        pickerSel[type].clear();
+        renderPicker('custom');
+        openCustomModal(first);
+    }
+}
+
+// ==================== 运行状态校验 ====================
+async function checkStatus() {
+    const dot = document.getElementById('dot'); 
+    dot.className = 'dot';
+    
+    const [rProc, rState, rFiles, rTopApp] = await Promise.all([
+        execShell('cat ' + PID_FILE_PATH + ' 2>/dev/null'),
+        execShell('cat ' + STATE_FILE_PATH + ' 2>/dev/null'),
+        execShell(`[ -f "${CONF_PATH}" ] && echo 1 || echo 0; [ -f "${GAME_CONF_PATH}" ] && echo 1 || echo 0; [ -f "${HW_CONF_PATH}" ] && echo 1 || echo 0;`),
+        execShell('dumpsys window 2>/dev/null | grep -E \'mCurrentFocus|mFocusedApp\' | grep -v "null" | tail -n 1 | sed -E \'s/.* ([a-zA-Z0-9._]+)\\/.*/\\1/\'')
+    ]);
+  
+    const pid = rProc.out.trim();
+    const serviceAlive = pid && (await execShell(`[ -d "/proc/${pid}" ] && echo 1 || echo 0`)).out.trim() === '1';
+    const stateRaw = (rState.out || '').trim();
+    const stateStr = stateRaw.split(' ')[0] || 'normal';
+    // v14.1：同步运行时状态 —— unlock 时档位行按原厂显示“无限制”、全局限频页按钮与磁贴全部未选中
+    const stateChanged = (stateStr !== rtState);
+    rtState = stateStr;
+    // v14.1：先刷新压制运行状态，再渲染状态块 —— 三页模式状态文案与运行状态页【3】最低频率目标共用该标志
+    await refreshSuppressRuntime();
+    // 【真机未生效修复】旧版在 stateChanged 时只刷新磁贴、跳过 renderTierStatus()，
+    // 导致运行模式变化时三页档位状态文案（含「（性能压制）」后缀）不随之重绘；现两种情况都渲染。
+    if (stateChanged) { await renderFreqSlots(); }
+    await renderTierStatus();
+    const topPkg = rTopApp.out.trim() || '未知';
+    let modeDesc = '未知';
+    // v14.1：【2】当前运行模式按模式着色 —— 日常限频=绿 / 游戏模式=橙 / 自定义限频=主题色 / 全部原厂=橙
+    let modeCls = '';
+    if (stateStr === 'game') { modeDesc = '游戏模式（白名单档）'; modeCls = 'warn'; }
+    else if (stateStr === 'custom') { modeDesc = '自定义限频'; modeCls = 'theme'; }
+    else if (stateStr === 'unlock') { modeDesc = '全部原厂（限频已解除）'; modeCls = 'warn'; }
+    else if (stateStr === 'restore') { modeDesc = '恢复中（正在还原解除前状态）'; modeCls = 'ok'; }
+    else if (stateStr === 'normal') { modeDesc = '日常限频'; modeCls = 'ok'; }
+    const filesArr = rFiles.out.trim().split('\n');
+    const filesExist = filesArr[0]==='1' && filesArr[1]==='1' && filesArr[2]==='1';
+    let checkOk = filesExist;
+  
+    const fmtFreq = (v) => { 
+        if (!v) return '-';
+        const k = parseInt(v); 
+        return isNaN(k) ? '-' : (k >= 1000 ? Math.round(k/1000)+'MHz' : k+'kHz'); 
+    };
+  
+    let cpuHtml = '';
+    for(let i=0; i<clusterCount; i++) {
+        const coresStr = modConf[`CLUSTER_${i}_CORES`] || '';
+        const firstCore = coresStr.split(/[\s,]+/).filter(Boolean)[0] || (i===0?0:6);
+        const cPath = `/sys/devices/system/cpu/cpu${firstCore}/cpufreq`;
+        const rCurMax = (await execShell(`cat ${cPath}/scaling_max_freq 2>/dev/null`)).out.trim() || '';
+        const rCurMin = (await execShell(`cat ${cPath}/scaling_min_freq 2>/dev/null`)).out.trim() || '';
+        const rHwMin = (await execShell(`cat ${cPath}/cpuinfo_min_freq 2>/dev/null || cat ${cPath}/scaling_min_freq 2>/dev/null`)).out.trim() || '';
+
+        const cName = i===0 ? '小/中核' : (i===1 ? '大/超大核' : `集群${i}`);
+
+        // v14.1：全部原厂（unlock）下 CPU 不显示任何数值，只显示「无限制」
+        if (stateStr === 'unlock') {
+            cpuHtml += `<div class="irow" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                          <span class="ilabel">${cName} (CPU ${coresStr})</span>
+                          <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                              <span style="color:var(--ok)">最高频率　无限制</span>
+                              <span style="color:var(--ok)">最低频率　无限制</span>
+                          </div>
+                        </div>`;
+            continue;
+        }
+
+        // v14.1：游戏白名单期（state=game）—— 目标取游戏白名单档上限（与压制基准同源）；
+        //   压制只压最高频上限、不写最低频率，故最低频率仅显示实际值并说明，不做 ✓/✗ 判定。
+        if (stateStr === 'game') {
+            const gRaw = String(modConf[`CLUSTER_${i}_GAME_MAX`] || '').trim();
+            const gNum = parseInt(gRaw || '0') || 0;
+            const gTxt = (gNum > 0) ? fmtFreq(gRaw) : '无限制（原厂最高）';
+            let gStat = '';
+            if (gNum > 0 && rCurMax) { if (parseInt(rCurMax) > gNum) { gStat = 'err'; checkOk = false; } else gStat = 'ok'; }
+            const supTip = suppressRuntimeActive
+                ? '<div style="font-size:11px;color:var(--dim);margin-top:2px;">性能压制生效中：已在游戏白名单档上限基础上进一步压低最高频上限（${suppressRatioText()}），最低频率不受压制影响</div>'
+                : '';
+            cpuHtml += `<div class="irow" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                          <span class="ilabel">${cName} (CPU ${coresStr})</span>
+                          <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                              <span style="color:var(--dim)">最高频率　目标: ${gTxt}</span>
+                              <span class="ival${gStat === 'err' ? ' err' : ' ok'}">实际: ${fmtFreq(rCurMax)}${gStat === 'ok' ? ' ✓' : (gStat === 'err' ? ' ✗' : '')}</span>
+                          </div>
+                          <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                              <span style="color:var(--dim)">最低频率　实际: ${fmtFreq(rCurMin)}</span>
+                              <span class="ival ok">游戏白名单期保持原生</span>
+                          </div>
+                          ${supTip}
+                        </div>`;
+            continue;
+        }
+
+        // v14.1：custom / 其余模式的目标由运行时配置决定，不再臆测 —— 只显示实际读数，不做 ✓/✗ 判定
+        if (stateStr !== 'normal') {
+            cpuHtml += `<div class="irow" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                          <span class="ilabel">${cName} (CPU ${coresStr})</span>
+                          <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                              <span style="color:var(--ok)">最高频率　实际: ${fmtFreq(rCurMax)}</span>
+                              <span style="color:var(--ok)">最低频率　实际: ${fmtFreq(rCurMin)}</span>
+                          </div>
+                        </div>`;
+            continue;
+        }
+
+        let tMin = modConf[`CLUSTER_${i}_MIN`] || '';
+        let tMax = modConf[`CLUSTER_${i}_MAX`] || '';
+        let minNative = false;
+        if (!tMin || tMin === '0') { tMin = rHwMin; minNative = true; }
+
+        let maxStat = '', minStat = '';
+        // v14.1：「最高频率目标」恢复原有正常比对逻辑（实际 ≤ 目标 = ✓，超目标 = ✗），不再做压制特判
+        if (tMax && rCurMax) {
+            if (parseInt(rCurMax) <= parseInt(tMax)) maxStat = 'ok'; else { maxStat = 'err'; checkOk = false; }
+        }
+        // v14.1：压制生效时「最低频率目标」固定显示「压制中」，其右侧实时频率值不做 ✓/✗ 判定
+        // （压制期间最低频率由 service 动态写入会浮动，直接比对必然误报 ✗，故压制期间不做判定、不影响整卡结论）
+        if (suppressRuntimeActive) {
+            minStat = 'ok';
+        } else if (minNative) {
+            if (rCurMin && rHwMin) {
+                if (parseInt(rCurMin) === parseInt(rHwMin)) minStat = 'ok'; else { minStat = 'err'; checkOk = false; }
+            }
+        } else if (tMin && rCurMin) {
+            if (parseInt(rCurMin) >= parseInt(tMin)) minStat = 'ok'; else { minStat = 'err'; checkOk = false; }
+        }
+
+        // v14.1：未设置最低（0 / 空）= 无限制（交回原厂最低），不再回退显示本机具体最低值
+        const tMinTxt = minNative ? '无限制' : fmtFreq(tMin);
+        cpuHtml += `<div class="irow" style="flex-direction: column; align-items: flex-start; gap: 6px;">
+                      <span class="ilabel">${cName} (CPU ${coresStr})</span>
+                      <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                          <span style="color:var(--dim)">最高频率　目标: ${fmtFreq(tMax)}</span>
+                          <span class="ival ${maxStat==='err'?'err':'ok'}">实际: ${fmtFreq(rCurMax)}${maxStat==='ok'?' ✓':' ✗'}</span>
+                      </div>
+                      <div style="display: flex; justify-content: space-between; width: 100%; font-size: 13px;">
+                          <span style="color:var(--dim)">最低频率　目标: ${suppressRuntimeActive ? '压制中' : tMinTxt}</span>
+                          <span class="ival ${minStat==='err'?'err':'ok'}">实际: ${fmtFreq(rCurMin)}${suppressRuntimeActive ? '' : (minStat==='ok'?' ✓':' ✗')}</span>
+                      </div>
+                    </div>`;
+    }
+    document.getElementById('status-cpu-container').innerHTML = cpuHtml;
+  
+    const gpuPath = modConf.GPU_PATH || "/sys/class/kgsl/kgsl-3d0";
+    const rGpuCur = await execShell(`cat ${gpuPath}/max_gpuclk 2>/dev/null || cat ${gpuPath}/max_freq 2>/dev/null`);
+    const gpuCur = rGpuCur.out.trim();
+  
+    // v14.1：只有日常模式做目标校验；game / custom 模式只显示实际读数，不臆测目标
+    const gpuTarget = modConf.GPU_MAX || '';
+    let gpuStat = '';
+    if (stateStr === 'normal' && gpuTarget && gpuCur) {
+        if (parseInt(gpuCur) <= parseInt(gpuTarget)) {
+            gpuStat = 'ok';
+        } else {
+            gpuStat = 'err';
+            checkOk = false;
+        }
+    }
+  
+    // v14.1：全部原厂（unlock）下 GPU 不显示任何数值，目标/实际均为「无限制」
+    if (stateStr === 'unlock') {
+        document.getElementById('info-gpu-target').textContent = '无限制';
+        document.getElementById('info-gpu-cur').textContent = '无限制';
+    } else {
+        document.getElementById('info-gpu-target').textContent = (stateStr === 'normal') ? fmtGpu(gpuTarget) : '—（运行时决定）';
+        document.getElementById('info-gpu-cur').textContent = fmtGpu(gpuCur);
+    }
+    document.getElementById('info-gpu-cur').className = 'ival ' + (gpuStat === 'err' ? 'err' : 'ok');
+    // v14.1：【4】改为单行「游戏白名单档 GPU 上限」——有设定显示频率，无设定显示「无限制」（绿色右对齐）
+    const gameLimitEl = document.getElementById('info-gpu-game-limit');
+    if (gameLimitEl) {
+        const gameLimitEff = gpuGameEffNum();   // 0 = 无限制
+        gameLimitEl.textContent = (stateStr === 'unlock' || gameLimitEff <= 0) ? '无限制' : fmtGpu(gameLimitEff);
+        gameLimitEl.className = 'ival ok';
+    }
+    document.getElementById('info-proc').textContent = serviceAlive ? '正常 (PID '+pid+')' : '未运行 ❌';
+    document.getElementById('info-proc').className = 'ival ' + (serviceAlive ? 'ok' : 'err');
+    document.getElementById('info-conf').textContent = filesExist ? '完整 ✓' : '缺失 ❌';
+    document.getElementById('info-conf').className = 'ival ' + (filesExist ? 'ok' : 'err');
+    document.getElementById('info-mode').textContent = modeDesc;
+    document.getElementById('info-mode').className = 'ival ' + modeCls;
+    // v14.1：前台触发应用文字颜色与「当前运行模式」完全一致（同一颜色来源）
+    const topEl = document.getElementById('info-top-pkg');
+    topEl.textContent = topPkg;
+    topEl.className = 'ival ' + modeCls;
+  
+    // 【5】调度参数校验（目标 VS 实际）
+    const schedBox = document.getElementById('status-sched-container');
+    if (schedBox) {
+        let sHtml = '';
+        if ((modConf.SCHED_AVAILABLE || '0') !== '1') {
+            sHtml = '<div class="irow" style="color:var(--dim)">当前内核未提供 schedutil / walt 可调参数，本功能不可用（不影响其余功能）</div>';
+        } else {
+            const zeroS = schedZeroBase();
+            // v14.1：压制开关 + 提频速率软化开关同时开启 → 期望值按软化值（up 1000us / down 500us）判定与显示
+            // 【修复】不再依赖 suppress_state 的 LEVEL 字段，避免真机上该文件缺失时数值回落到原厂 0
+            // v14.1：【目标与实际一致修复】再叠加「压制会话成立」条件 —— 软化值只有在 state=normal（日常限频）
+            //   或 state=game（游戏白名单期，v14.1 起纳入压制范围）、
+            //   开关开启、开启前置满足（日用档未设最低频率 + 游戏白名单档已选默认档）时才会真正落到节点；
+            //   否则 service.sh 会把 rate_limit 释放回原厂 0/0，此时若仍按软化值显示目标，
+            //   就会出现「目标 1000/500us、实际节点读回 0us」的假失配。会话不成立时按原厂值显示与比对。
+            const suppressSession = perfSuppressSession();
+            const suppressActive = suppressSession && suppressRateOn();
+            let curText;
+            if ((modConf.SCHED_PROFILE || 'balance') === 'custom') {
+                // 自定义档按集群分别展示 up/down 目标
+                const parts = [];
+                for (let i = 0; i < clusterCount; i++) {
+                    parts.push(schedClusterName(i) + ' up ' + fmtUs(customAbsValue('up', i)) + ' / down ' + fmtUs(customAbsValue('down', i)));
+                }
+                curText = '自定义（' + parts.join('；') + '）';
+            } else {
+                const sc = schedProfileInfo();
+                curText = sc.abs
+                    ? (sc.name + '（up ' + fmtUs(sc.up) + ' / down ' + fmtUs(sc.down) + '）')
+                    : (sc.name + '（up ' + sc.up + '% ／ down ' + sc.down + '%）');
+            }
+            // v14.1：压制生效时本页「当前档位」直接复用调度器页状态文案（perfSuppressStatusText），两页完全一致
+            if (perfSuppressOn()) curText = perfSuppressStatusText();
+            // v14.1：状态颜色与「已生效」项一致 —— 调度档位 / 压制软化真正生效时着色为绿色（.ok，与调度器页
+            //   「当前状态」卡及其他已生效项的绿色口径一致）；非日常模式、全部原厂、或压制开关已开但开启前置
+            //   不满足（软化未落节点）时保持中性色，避免「未生效却显示已生效色」的误导。
+            // v14.1：游戏白名单期（game）压制同样真实生效 → 与日常限频同判着色；unlock / custom 等不适用
+            const tierEffective = (stateStr === 'normal' || stateStr === 'game') && (!perfSuppressOn() || suppressSession);
+            sHtml += `<div class="irow"><span class="ilabel">当前档位</span><span class="ival${tierEffective ? ' ok' : ''}">${curText}</span></div>`;
+            sHtml += `<div class="irow"><span class="ilabel">调度参数</span><span class="ival">调度器=${escapeHtml(modConf.SCHED_TYPE || 'unknown')} ｜ 参数模式=${schedModeText()} ｜ 负载追踪=${escapeHtml(modConf.SCHED_TRACK || 'PELT')}</span></div>`;
+            // v14.1：压制期间不显示原厂 0us 说明（与软化值显示冲突）
+            if (zeroS && !perfSuppressOn()) {
+                sHtml += '<div style="font-size:12px;color:var(--dim);margin:2px 0 6px;">原厂 up/down = 0（不限速）；目标 0 即不限速，实际值为 0 判定通过</div>';
+            }
+            const schedDual = modConf.SCHED_PARAM_MODE === 'dual';
+            // v14.1：压制生效中 → 软化开启时按软化值（up 1000us / down 500us）比对与显示，未软化时按原厂 *_ORIG 值比对
+            const suppressOn = perfSuppressOn();
+            const released = (stateStr !== 'normal') || suppressOn;
+            if (released) {
+                let relMsg;
+                if (stateStr === 'unlock') {
+                    // v14.1：全部原厂（限频已解除）—— 调度器 rate_limit 已恢复原厂 0us（不限速）
+                    relMsg = '全部原厂（限频已解除）：调度器 rate_limit 已恢复为 0us（不限速）';
+                } else if (stateStr === 'game' && suppressSession) {
+                    // v14.1：游戏白名单期压制已生效 —— 软化值由 apply_suppress 持续保持（与该期负载等级无关），按软化值比对
+                    relMsg = suppressActive
+                        ? '游戏白名单期性能压制生效中，提频速率已软化为 up ' + suppressRateUp() + 'us / down ' + suppressRateDown() + 'us（最高频上限已在游戏白名单档上限基础上压低），按软化值比对'
+                        : '游戏白名单期性能压制生效中，rate_limit 已释放为原厂 0/0，按原厂值比对';
+                } else if (stateStr !== 'normal') {
+                    relMsg = suppressOn
+                        ? '当前非日常 / 非游戏白名单模式且性能压制生效中，调度参数已释放为原厂值，按原厂值比对'
+                        : '当前非日常 / 非游戏白名单模式，调度参数已释放为原厂值，按原厂值比对';
+                } else if (suppressActive) {
+                    relMsg = '性能压制生效中，提频速率已软化为 up ' + suppressRateUp() + 'us / down ' + suppressRateDown() + 'us（频率在被压低的最高频内平缓爬升），按软化值比对';
+                } else if (!suppressSession) {
+                    // v14.1：压制开关已开但会话不成立（开启前置不满足）→ 压制未真正生效、rate_limit 仍为原厂值，
+                    //   如实按原厂值显示与比对，避免与软化目标值形成假失配
+                    relMsg = '性能压制已开启但开启前置不满足（日用档已设最低频率 / 游戏白名单档未选默认档），rate_limit 为原厂值，按原厂值比对';
+                } else {
+                    // v14.1：按需求删除压制生效时「已释放为原厂值、按原厂值比对」整段说明（不再显示原厂基线比对文案）
+                    relMsg = '';
+                }
+                if (relMsg) sHtml += '<div class="irow" style="color:var(--warn)">' + relMsg + '</div>';
+            }
+            const seen = {};
+            for (let i = 0; i < clusterCount; i++) {
+                const p = modConf[`CLUSTER_${i}_SCHED_PATH`];
+                if (!p) { sHtml += `<div class="irow"><span class="ilabel">${schedClusterName(i)}</span><span class="ival err">未探测到节点</span></div>`; continue; }
+                if (seen[p]) continue;
+                seen[p] = 1;
+                // v14.1：全部原厂（unlock）下调度器一律显示 0us（不限速），不显示任何其他数值
+                if (stateStr === 'unlock') {
+                    sHtml += `<div class="irow" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                        <span class="ilabel">${schedClusterName(i)}　<span style="color:var(--dim);font-weight:400">节点: ${schedNodeShort(p)}</span></span>
+                        <div style="display:flex;justify-content:space-between;width:100%;font-size:13px;">
+                            <span style="color:var(--ok)">up　0us（不限速）</span>
+                            <span style="color:var(--ok)">down　0us（不限速）</span>
+                        </div>
+                    </div>`;
+                    continue;
+                }
+                // v14.1：提频速率软化生效中 → 期望值取软化值（service.sh 已按软化值写入并校验）
+                let tUp, tDown;
+                if (suppressActive) {
+                    tUp = String(suppressRateUp());
+                    tDown = String(suppressRateDown());
+                } else {
+                    tUp = released ? (modConf[`CLUSTER_${i}_UP_ORIG`] || '0') : (modConf[`CLUSTER_${i}_UP`] || '0');
+                    tDown = released ? (modConf[`CLUSTER_${i}_DOWN_ORIG`] || '0') : (modConf[`CLUSTER_${i}_DOWN`] || '0');
+                }
+                let aUpRaw = '', aDownRaw = '';
+                if (schedDual) {
+                    aUpRaw = (await execShell(`cat ${p}/up_rate_limit_us 2>/dev/null`)).out.trim();
+                    aDownRaw = (await execShell(`cat ${p}/down_rate_limit_us 2>/dev/null`)).out.trim();
+                } else {
+                    aUpRaw = (await execShell(`cat ${p}/rate_limit_us 2>/dev/null`)).out.trim();
+                    aDownRaw = aUpRaw;
+                }
+                const tUpN = parseInt(tUp) || 0;
+                const tDownN = parseInt(tDown) || 0;
+                const aUpN = aUpRaw === '' ? null : (parseInt(aUpRaw) || 0);
+                const aDownN = aDownRaw === '' ? null : (parseInt(aDownRaw) || 0);
+                let upStat = 'ok', downStat = 'ok';
+                if (schedDual) {
+                    if (aUpN !== null && aUpN !== tUpN) upStat = 'err';
+                    if (aDownN !== null && aDownN !== tDownN) downStat = 'err';
+                } else {
+                    const tv = Math.max(tUpN, tDownN);
+                    if (aUpN !== null && aUpN !== tv) { upStat = 'err'; downStat = 'err'; }
+                    else if (aDownN !== null && aDownN !== tv) { upStat = 'err'; downStat = 'err'; }
+                }
+                if (!released && !suppressActive && (upStat === 'err' || downStat === 'err')) checkOk = false;
+                const rawDisp = released || suppressActive;
+                const tag = suppressActive ? ' 压制软化值' : (released ? ' 原厂值（已释放）' : '');
+                // v14.1：压制软化期间目标取软化值，实际值会随负载在软化值 / 原厂值之间摆动，
+                // 相等才标 ✓，不相等不再标红 ✗，避免真机误报
+                const upMark = (suppressActive && upStat !== 'ok') ? '' : (upStat === 'ok' ? ' ✓' : ' ✗');
+                const downMark = (suppressActive && downStat !== 'ok') ? '' : (downStat === 'ok' ? ' ✓' : ' ✗');
+                const upCls = (suppressActive || upStat === 'ok') ? 'ok' : 'err';
+                const downCls = (suppressActive || downStat === 'ok') ? 'ok' : 'err';
+                sHtml += `<div class="irow" style="flex-direction:column;align-items:flex-start;gap:6px;">
+                    <span class="ilabel">${schedClusterName(i)}　<span style="color:var(--dim);font-weight:400">节点: ${schedNodeShort(p)}</span></span>
+                    <div style="display:flex;justify-content:space-between;width:100%;font-size:13px;">
+                        <span style="color:var(--dim)">up　目标: ${rawDisp ? fmtUsRaw(tUpN) : fmtUs(tUpN)}${tag}</span>
+                        <span class="ival ${upCls}">实际: ${aUpN === null ? '-' : (rawDisp ? fmtUsRaw(aUpN) : fmtUs(aUpN))}${upMark}</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;width:100%;font-size:13px;">
+                        <span style="color:var(--dim)">down　目标: ${rawDisp ? fmtUsRaw(tDownN) : fmtUs(tDownN)}${tag}</span>
+                        <span class="ival ${downCls}">实际: ${aDownN === null ? '-' : (rawDisp ? fmtUsRaw(aDownN) : fmtUs(aDownN))}${downMark}</span>
+                    </div>
+                </div>`;
+            }
+            if (zeroS) {
+                sHtml += '<div style="font-size:12px;color:var(--dim);margin-top:6px;">原厂 = 0（不限速），本机按绝对值档位下发</div>';
+            } else if (schedAnyFallback()) {
+                sHtml += '<div style="font-size:12px;color:var(--warn);margin-top:6px;">注：部分集群原厂值为 0，已按基准 1000/2000us 换算后写入</div>';
+            }
+        }
+        schedBox.innerHTML = sHtml;
+    }
+
+    const finalStatEl = document.getElementById('info-final-status');
+    const finalStatContainer = document.getElementById('final-status-container');
+  
+    if (serviceAlive && checkOk) {
+        finalStatEl.textContent = '🎉 所有功能100%正常生效！';
+        finalStatContainer.className = 'card ok-card';
+        dot.className = 'dot ok';
+    } else if (!serviceAlive && checkOk) {
+        finalStatEl.textContent = '⚠️ 频率正确，但后台服务未运行';
+        finalStatContainer.className = 'card warn-card';
+        dot.className = 'dot err';
+    } else if (serviceAlive && !checkOk) {
+        finalStatEl.textContent = '⚠️ 服务运行中，但部分频率未锁定';
+        finalStatContainer.className = 'card warn-card';
+        dot.className = 'dot warn';
+    } else {
+        finalStatEl.textContent = '❌ 存在异常，请手动应用频率';
+        finalStatContainer.className = 'card err-card';
+        dot.className = 'dot err';
+    }
+}
+
+async function applyNormal() { 
+    // v14.1：处于「强制解除限频」时，本按钮 = 恢复到解除限频之前的状态（STATE=restore，由后台按快照还原）
+    let curState = '';
+    try { curState = String(((await withTimeout(execShell('cat ' + STATE_FILE_PATH + ' 2>/dev/null'), 4000)).out) || '').trim().split(' ')[0]; } catch (e) { curState = ''; }
+    if (!curState) curState = rtState || '';
+    if (curState === 'unlock') {
+        await execShell('echo restore > ' + STATE_FILE_PATH + ' && ' + notifyConfigCmd()); 
+        logUserAction('恢复到解除限频前的状态（STATE=restore）');
+        showToast('已请求恢复到解除限频前的状态', 'ok'); 
+    } else {
+        // v14.1：写状态 + 写 LOCK 文件即时触发后台服务应用
+        await execShell('echo normal > ' + STATE_FILE_PATH + ' && ' + notifyConfigCmd()); 
+        logUserAction('强制应用日常限频（STATE=normal）');
+        showToast('已强制应用日常限频', 'ok'); 
+    }
+    checkStatus(); 
+}
+
+async function applyUnlock() { 
+    // v14.1：解除前先落盘「解除前状态快照」，供「恢复日常限频」按钮还原到解除前状态
+    try {
+        const cur = (String(((await withTimeout(execShell('cat ' + STATE_FILE_PATH + ' 2>/dev/null'), 4000)).out) || '').trim().split(' ')[0]) || rtState || 'normal';
+        if (cur !== 'unlock') {
+            let pkg = '';
+            if (cur === 'game') {
+                pkg = String(((await withTimeout(execShell('cat ' + CURRENT_GAME_PKG_PATH + ' 2>/dev/null'), 4000)).out) || '').trim().split('\n')[0];
+            } else if (cur === 'custom') {
+                pkg = String(((await withTimeout(execShell('cat ' + CURRENT_CUSTOM_PKG_PATH + ' 2>/dev/null'), 4000)).out) || '').trim().split('\n')[0];
+            }
+            await execShell('echo "' + cur + ' ' + pkg + '" > ' + UNLOCK_PREV_PATH);
+        }
+    } catch (e) { /* 快照失败不影响解除动作，后台仍会按自身快照兜底 */ }
+    // v14.1：强制解除 = 全部恢复原厂（CPU、GPU、调度器、实际值），绝不套用游戏白名单档频率
+    await execShell('echo unlock > ' + STATE_FILE_PATH + ' && ' + notifyConfigCmd()); 
+    logUserAction('全部恢复原厂（STATE=unlock）');
+    showToast('已请求解除限频，请以运行状态为准', 'ok'); 
+    checkStatus(); 
+}
+
+// v14.1（修复6）：Shell 调用超时兜底 —— 通道异常时也不会让日志页永久停在「加载中」
+function withTimeout(p, ms) {
+    return Promise.race([
+        Promise.resolve(p).catch(() => ({ out: '', code: 1 })),
+        new Promise(res => setTimeout(() => res({ out: '', code: -1, timeout: true }), ms))
+    ]);
+}
+
+// v14.1（修复6）：运行日志加载修复
+// ① 主命令改用 *.log 通配定位日志，避免命令串内出现中文文件名引发通道编码差异；
+// ② 四级回退：通配 tail → 最新日志 tail → cat|tail → 显式中文路径 tail；
+// ③ 每级 6s 超时，全部失败也给出明确空态提示，绝不卡在「加载中」。
+async function loadLog() {
+    const el = document.getElementById('log-box');
+    if (!el) return;
+    el.textContent = '加载中...';
+    const cmds = [
+        `tail -n 200 $(ls ${MODDIR}/*.log 2>/dev/null | head -n 1) 2>/dev/null`,
+        `tail -n 200 "$(ls -t ${MODDIR}/*.log 2>/dev/null | head -n 1)" 2>/dev/null`,
+        `cat $(ls ${MODDIR}/*.log 2>/dev/null | head -n 1) 2>/dev/null | tail -n 200`,
+        `tail -n 200 ${LOG_FILE_PATH} 2>/dev/null`
+    ];
+    let out = '';
+    for (const c of cmds) {
+        const r = await withTimeout(execShell(c), 6000);
+        const s = ((r && r.out) || '').trim();
+        if (s) { out = s; break; }
+    }
+    el.textContent = out || '（日志为空：后台服务尚未写入日志，或日志文件不存在）';
+    el.scrollTop = el.scrollHeight;
+}
+
+function clearLog() { 
+    showCustomDialog({ 
+        title: "清空日志", 
+        msg: "确定清空全部运行日志吗？", 
+        danger: true, 
+        onConfirm: async () => { 
+            await execShell('> ' + LOG_FILE_PATH); 
+            document.getElementById('log-box').textContent = '（已清空）'; 
+            showToast('日志已清空', 'ok'); 
+        }
+    }); 
+}
+
+// ==================== 页面切换 ====================
+function switchTab(name) {
+    selectedPkgs.clear();
+    updateBbar();
+    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    document.getElementById('page-'+name).classList.add('active');
+    document.getElementById('tab-'+name).classList.add('active');
+    // v14.1：点入日志页强制刷新（立即拉取 + 1.2s 后对仍为「加载中」的情况兜底重试一次）
+    if(name === 'log') {
+        loadLog();
+        setTimeout(() => {
+            const _lb = document.getElementById('log-box');
+            if (_lb && (!String(_lb.textContent || '').trim() || _lb.textContent === '加载中...')) loadLog();
+        }, 1200);
+    }
+    if(name === 'status') checkStatus();
+    if(name === 'apps') renderSched();
+    if(name === 'games') { renderGameList(); renderPicker('game'); }
+    if(name === 'custom') { renderCustomList(); renderPicker('custom'); }
+}
+
+async function refreshAll() {
+    await loadModConf();
+    await renderFreqSlots();
+    await loadSchedProfiles();
+    await Promise.all([loadGameList(), loadCustomList(), loadApps()]);
+    renderPicker('game');
+    renderPicker('custom');
+    await refreshSuppressRuntime();
+    await renderTierStatus();
+    checkStatus();
+    showToast("已刷新全部数据", "ok");
+}
+
+// ==================== 页面初始化 ====================
+document.addEventListener('DOMContentLoaded', async () => {
+            const oldModule = "/data/adb/modules/snapdragon_full_arch";
+            const legacy = await execShell(`[ -f ${oldModule}/module.prop ] && [ ! -f ${oldModule}/disable ] && [ ! -f ${oldModule}/remove ] && echo active`);
+            if (legacy.out.trim() === "active") {
+                const alert = document.getElementById("pg-alert");
+                alert.hidden = false;
+                alert.textContent = "旧模块 snapdragon_full_arch 仍在运行。请停用旧模块并重启，再使用此页。";
+                document.querySelectorAll(".page,.tabs,.hdr-top button").forEach(el => el.style.display="none");
+                return;
+            }
+    await loadModConf();
+    await renderFreqSlots();
+    await loadSchedProfiles();
+    await Promise.all([loadGameList(), loadCustomList(), loadApps()]);
+    renderPicker('game');
+    renderPicker('custom');
+    checkStatus();
+});
+</script>
+<script src="interface.js"></script>
+</body>
+</html>

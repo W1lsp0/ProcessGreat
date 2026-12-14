@@ -1,0 +1,11 @@
+/AppOpt/
+/JZzz/
+/backups/
+/dist/
+/*.zip
+/.impeccable/
+/优化说明.md
+/tests/regression.py
+/preview/*.png
+node_modules/
+__pycache__/

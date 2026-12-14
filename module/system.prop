@@ -1,0 +1,9 @@
+# 澎湃OS/MIUI预加载禁用（完全保留原逻辑）
+persist.sys.miui_home_preload_enable=false
+persist.sys.home_preload.enable=false
+ro.miui.home.preload=0
+persist.sys.preload.enable=false
+persist.sys.app_preload.enable=false
+persist.sys.background_preload.enable=false
+persist.sys.smart_preload.enable=false
+persist.sys.hyper_preload.enable=false
