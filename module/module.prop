@@ -1,6 +1,6 @@
 id=ProcessGreat
 name=ProcessGreat
-version=v1.0.0-preview.2
-versionCode=10001
+version=v1.0.0
+versionCode=10002
 author=W1lsp0
 description=应用线程分配与 CPU / GPU 动态限频，支持 eBPF、游戏白名单与自定义规则。

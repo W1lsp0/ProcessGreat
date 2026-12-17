@@ -1,4 +1,4 @@
-# ProcessGreat 1.0 预览版 2
+# ProcessGreat 1.0 正式版
 
 **作者** [W1lsp0](https://github.com/W1lsp0)
 

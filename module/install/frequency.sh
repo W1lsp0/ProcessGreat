@@ -3,7 +3,7 @@ SKIPUNZIP=0
 ASH_STANDALONE=1
 REPLACE=""
 MODULE_NAME="ProcessGreat 动态限频"
-MODULE_VERSION="v1.0.0-preview.2"
+MODULE_VERSION="v1.0.0"
 
 # v14.1：默认最低/最高频率（刷入即生效）
 # 小核最低 384000Hz(384MHz) / 大核最低 768000Hz(768MHz)；最高 小核 2362MHz / 大核 2669MHz；GPU 最高 726MHz
