@@ -9,11 +9,26 @@ CONFIG_LOCK_FILE="$MODDIR/config_update.lock"
 PID_FILE="$MODDIR/service.pid"
 MODULE_PROP="$MODDIR/module.prop"
 CHECK_INTERVAL=2
+# 前台切换仍保持 2 秒响应。频率和调度节点的一致性复核降低频率，避免常驻 shell
+# 每轮重复扫描 sysfs。状态切换和配置更新仍会立即写入目标值。
+SYSFS_VERIFY_INTERVAL=5
+SYSFS_VERIFY_TURNS=0
+SUPPRESS_MAX_VERIFY_TURNS=0
+SUPPRESS_RATE_VERIFY_TURNS=0
+FREQ_CHMOD_NODES=" "
+CPU_COUNT=""
+CPU_PATH_CACHE_READY=0
 
 # 兼容仅提供 policyN/cpufreq 的内核。优先使用 cpuN/cpufreq，找不到时按
 # related_cpus / affected_cpus 解析对应 policy，避免安装阶段能探测、运行阶段却写不到节点。
 cpu_policy_path() {
-    local core="$1" p list token lo hi
+    local core="$1" p list token lo hi cached=""
+    case "$core" in ''|*[!0-9]*) return 1 ;; esac
+    eval "cached=\${CPU_POLICY_PATH_${core}:-}"
+    if [ -n "$cached" ] && [ -d "$cached" ]; then
+        echo "$cached"
+        return 0
+    fi
     local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
     [ -d "$direct" ] && { echo "$direct"; return 0; }
     for p in /sys/devices/system/cpu/cpufreq/policy*; do
@@ -33,6 +48,31 @@ cpu_policy_path() {
         done
     done
     echo "$direct"
+}
+
+# 安装阶段已经把每个集群的 cpufreq policy 路径写入 hardware_freqs.conf。
+# 启动时将其映射到集群内的核心，运行中避免反复读取 related_cpus / affected_cpus。
+cache_cpu_policy_paths() {
+    local i=0 core cores cached path
+    while [ "$i" -lt "${CLUSTER_COUNT:-0}" ]; do
+        eval "cores=\${CLUSTER_${i}_CORES:-}"
+        # 每个核心单独解析一次，避免把同频但不同 policy 的集群错误合并。
+        # 安装时缓存的 CLUSTER_i_CPU_PATH 仍可作为首核心的快速路径。
+        eval "cached=\${CLUSTER_${i}_CPU_PATH:-}"
+        for core in $cores; do
+            case "$core" in
+                ''|*[!0-9]*) continue ;;
+            esac
+            if [ -n "$cached" ] && [ -d "$cached" ] && [ "$core" = "$(echo "$cores" | awk '{print $1}')" ]; then
+                path="$cached"
+            else
+                path=$(cpu_policy_path "$core" 2>/dev/null)
+            fi
+            [ -n "$path" ] && eval "CPU_POLICY_PATH_${core}=\$path"
+        done
+        i=$((i+1))
+    done
+    CPU_PATH_CACHE_READY=1
 }
 
 
@@ -74,7 +114,13 @@ write_freq_with_verify() {
         return 0
     fi
 
-    chmod 644 "$node_path" 2>/dev/null
+    case "$FREQ_CHMOD_NODES" in
+        *" $node_path "*) ;;
+        *)
+            chmod 644 "$node_path" 2>/dev/null
+            FREQ_CHMOD_NODES="$FREQ_CHMOD_NODES$node_path "
+            ;;
+    esac
     while [ $retry_count -lt $max_retry ]; do
         echo "$target_value" > "$node_path" 2>/dev/null
         [ "$retry_count" -eq 0 ] || sleep 0.1
@@ -140,6 +186,11 @@ suppress_min_set() {
 load_config() {
     [ -f "$MODDIR/module.conf" ] && . "$MODDIR/module.conf"
     [ -f "$MODDIR/hardware_freqs.conf" ] && . "$MODDIR/hardware_freqs.conf"
+    [ "$CPU_PATH_CACHE_READY" = "0" ] && cache_cpu_policy_paths
+    if [ -z "$CPU_COUNT" ]; then
+        CPU_COUNT=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+        case "$CPU_COUNT" in ''|*[!0-9]*|0) CPU_COUNT=1 ;; esac
+    fi
     # v14.1（D5 修复）：白名单缓存容错 —— clean 文件缺失或去空行为 0 时，回退原始 game_list.conf 现场重建
     # v14.1（D5+ 加固）：统一剔除 CR —— Windows/MTP/第三方编辑器写入的 CRLF 列表会让
     # 每个包名带上 \r，导致 case 精确匹配整体失效（白名单永久不触发）
@@ -166,6 +217,7 @@ load_config() {
     #         同时 CUSTOM_CONFIG 已在上一步滤除 CR 与行尾空白，末尾换行 / 空白行不再影响计数。
     CUSTOM_COUNT=$(printf '%s\n' "$CUSTOM_CONFIG" | grep -c '[^[:space:]]' 2>/dev/null)
     case "$CUSTOM_COUNT" in ''|*[!0-9]*) CUSTOM_COUNT=0 ;; esac
+    CUSTOM_PKGS=$(printf '%s\n' "$CUSTOM_CONFIG" | awk 'NF {print $1}' | tr '\n' ' ')
     CONFIG_LAST_MODIFY=$(cat "$CONFIG_LOCK_FILE" 2>/dev/null)
     # v14.1：后台判定节奏（module.conf 可覆盖，非法值回落默认）
     case "$GAME_RECHECK_TURNS" in ''|*[!0-9]*) GAME_RECHECK_TURNS=15 ;; esac
@@ -213,10 +265,15 @@ update_description() {
 }
 
 LAST_CLEAN_TIME=0
+LAST_LOG_CHECK_TURN=0
 MAX_LOG_SIZE=$((10 * 1024 * 1024))
 clean_logs() {
     local log_file="$LOG_FILE"
     [ ! -f "$log_file" ] && return
+    if [ "${LOOP_TURNS:-0}" -gt 0 ]; then
+        [ $((LOOP_TURNS - LAST_LOG_CHECK_TURN)) -lt 30 ] && return
+        LAST_LOG_CHECK_TURN="$LOOP_TURNS"
+    fi
     local now=$(date +%s 2>/dev/null)
     local min_interval=600
     if [ -z "$now" ] || [ "$now" -le 0 ]; then
@@ -253,31 +310,56 @@ get_nearest_freq() {
 write_cluster_min() {
     local cid="$1"
     local cores=""
-    local CPU_PATH=""
+    local CPU_PATH="" core path written=" " v
     eval "target_min=\$CLUSTER_${cid}_MIN"
     eval "cores=\$CLUSTER_${cid}_CORES"
     # v14.1：最低频率 0 / 空 = 无限制 —— 交回本核原厂最低（cpuinfo_min_freq）；档位与单值选择路径均不产生最小值
     case "$target_min" in ''|*[!0-9]*) target_min=0 ;; esac
     for core in $cores; do
-        CPU_PATH=$(cpu_policy_path "$core")
-        local v="$target_min"
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in *" $path "*) continue ;; esac
+        written="$written$path "
+        v="$target_min"
         if [ "$v" -le 0 ]; then
-            v=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
+            v=$(cat "$path/cpuinfo_min_freq" 2>/dev/null)
             [ -z "$v" ] && continue
         fi
-        write_freq_with_verify "$CPU_PATH/scaling_min_freq" "$v"
+        write_freq_with_verify "$path/scaling_min_freq" "$v"
     done
 }
 
 release_cluster_min() {
-    local cores="$1"
-    local CPU_PATH=""
+    local cores="$1" core path written=" " v
     for core in $cores; do
-        CPU_PATH=$(cpu_policy_path "$core")
-        local v=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in *" $path "*) continue ;; esac
+        written="$written$path "
+        v=$(cat "$path/cpuinfo_min_freq" 2>/dev/null)
         [ -z "$v" ] && v=0
-        write_freq_with_verify "$CPU_PATH/scaling_min_freq" "$v"
+        write_freq_with_verify "$path/scaling_min_freq" "$v"
     done
+}
+
+# 对一个集群的所有核心写入一次每个唯一 policy，兼容同频但分属多个 policy 的设备。
+write_cpu_nodes_for_cores() {
+    local cores="$1" node="$2" value="$3" core path written=" "
+    for core in $cores; do
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in
+            *" $path "*) continue ;;
+        esac
+        written="$written$path "
+        write_freq_with_verify "$path/$node" "$value"
+    done
+}
+
+write_cluster_cpu_node() {
+    local cid="$1" node="$2" value="$3" cores=""
+    eval "cores=\${CLUSTER_${cid}_CORES:-}"
+    [ -n "$cores" ] && write_cpu_nodes_for_cores "$cores" "$node" "$value"
 }
 
 write_sched_node() {
@@ -314,7 +396,7 @@ write_sched_node() {
 # v14.1：在 v14.1 基础上叠加「提频速率软化」（SUPPRESS_RATE_EN / UP_RATE / DOWN_RATE）
 SUPPRESS_STATE_FILE="$MODDIR/suppress_state"
 SUPPRESS_PKG_LAST=""
-SUPPRESS_PKG_CHANGE_TS=0
+SUPPRESS_PKG_CHANGE_TURN=-999
 SUPPRESS_LAST_LEVEL=""
 SUPPRESS_LAST_TARGET=""
 # v14.1：自动甜点地板所用的压制基准（用于识别 normal ↔ game 基准切换并重算地板）
@@ -375,8 +457,9 @@ suppress_release_cpu() {
         case "$tmax" in ''|*[!0-9]*) tmax=0 ;; esac
         local fcore=$(echo "$cores" | awk '{print $1}')
         if [ -n "$fcore" ]; then
+            eval "local fpath=\${CLUSTER_${i}_CPU_PATH:-}"
+            [ -n "$fpath" ] || fpath=$(cpu_policy_path "$fcore")
             if [ "$tmax" -le 0 ]; then
-                local fpath=$(cpu_policy_path "$fcore")
                 tmax=$(cat "$fpath/cpuinfo_max_freq" 2>/dev/null)
                 case "$tmax" in ''|*[!0-9]*) tmax=0 ;; esac
             fi
@@ -384,9 +467,7 @@ suppress_release_cpu() {
                 local final=$(get_nearest_freq "$i" "$tmax" 2>/dev/null)
                 case "$final" in ''|*[!0-9]*) final="$tmax" ;; esac
                 [ "$final" -le 0 ] && final="$tmax"
-                for core in $cores; do
-                    write_freq_with_verify "$(cpu_policy_path "$core")/scaling_max_freq" "$final"
-                done
+                write_cpu_nodes_for_cores "$cores" "scaling_max_freq" "$final"
             fi
         fi
         i=$((i+1))
@@ -446,7 +527,8 @@ apply_suppress() {
     case "$top_max" in ''|*[!0-9]*) top_max=0 ;; esac
     local first_core=$(echo "$top_cores" | awk '{print $1}')
     [ -z "$first_core" ] && return 0
-    local CPUPATH=$(cpu_policy_path "$first_core")
+    eval "local CPUPATH=\${CLUSTER_${top_idx}_CPU_PATH:-}"
+    [ -n "$CPUPATH" ] || CPUPATH=$(cpu_policy_path "$first_core")
     # 当前模式上限未设最高（0 / 空）= 该模式不限频，以本机原厂最高作为压制基准
     #   （与 apply_game_mode 未设游戏档上限时写 cpuinfo_max_freq 的口径一致）
     if [ "$top_max" -le 0 ]; then
@@ -457,18 +539,19 @@ apply_suppress() {
     local hw_min=$(cat "$CPUPATH/cpuinfo_min_freq" 2>/dev/null)
     case "$hw_min" in ''|*[!0-9]*) hw_min=0 ;; esac
 
-    local now=$(date +%s 2>/dev/null)
-    case "$now" in ''|*[!0-9]*) now=0 ;; esac
+    local loop_turn="${LOOP_TURNS:-0}"
+    case "$loop_turn" in ''|*[!0-9]*) loop_turn=0 ;; esac
     local uptime_s=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
     case "$uptime_s" in ''|*[!0-9]*) uptime_s=999 ;; esac
     # 前台包切换打点（冷启动放行窗口）
     if [ -n "$TOP_PKG" ] && [ "$TOP_PKG" != "$SUPPRESS_PKG_LAST" ]; then
         SUPPRESS_PKG_LAST="$TOP_PKG"
-        SUPPRESS_PKG_CHANGE_TS="$now"
+        SUPPRESS_PKG_CHANGE_TURN="$loop_turn"
     fi
     local skip=0
     [ "$uptime_s" -lt 60 ] && skip=1
-    if [ "$skip" -eq 0 ] && [ "$now" -gt 0 ] && [ "$SUPPRESS_PKG_CHANGE_TS" -gt 0 ] && [ $((now - SUPPRESS_PKG_CHANGE_TS)) -lt 10 ]; then
+    local turns_since_pkg=$((loop_turn - SUPPRESS_PKG_CHANGE_TURN))
+    if [ "$skip" -eq 0 ] && [ "$SUPPRESS_PKG_CHANGE_TURN" -ge 0 ] && [ $((turns_since_pkg * CHECK_INTERVAL)) -lt 10 ]; then
         skip=1
     fi
 
@@ -477,7 +560,7 @@ apply_suppress() {
     local load_v="skip"
     if [ "$skip" -eq 0 ]; then
         # 负载估计：/proc/loadavg 相对在线核数占比，与最高性能集群瞬时频率占比取较大者
-        local ncpu=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null)
+        local ncpu="${CPU_COUNT:-1}"
         case "$ncpu" in ''|*[!0-9]*) ncpu=1 ;; esac
         [ "$ncpu" -lt 1 ] && ncpu=1
         local la=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
@@ -538,10 +621,10 @@ apply_suppress() {
     fi
 
     SUPPRESS_LAST_BASE=$top_max
+    local _target_changed=0
     if [ "$level" != "$SUPPRESS_LAST_LEVEL" ] || [ "$target" != "$SUPPRESS_LAST_TARGET" ]; then
-        for core in $top_cores; do
-            write_freq_with_verify "$(cpu_policy_path "$core")/scaling_max_freq" "$target"
-        done
+        _target_changed=1
+        write_cpu_nodes_for_cores "$top_cores" "scaling_max_freq" "$target"
         local _first_act=0
         [ -z "$SUPPRESS_LAST_LEVEL" ] && _first_act=1
         suppress_write_state "1" "$level" "$target"
@@ -569,7 +652,14 @@ apply_suppress() {
     #   scaling_max_freq 重写为游戏白名单档上限；而上面的写入只在「档位或目标变化」时执行，压制值被覆盖后
     #   不会自动补写 → 压制在游戏期静默失效。此处读回节点实际值，与期望值（level=off 时期望即当前模式压制
     #   基准）不一致就补写一次，保证主循环每轮收敛到同一目标，不出现「档位值 / 压制值」来回抖动。
-    suppress_max_verify_write "$top_cores" "$target"
+    # 频率上限只在目标变化时立即复核，目标稳定时每隔数轮复核一次。
+    local _verify_interval="${SYSFS_VERIFY_INTERVAL:-5}"
+    case "$_verify_interval" in ''|*[!0-9]*|0) _verify_interval=5 ;; esac
+    SUPPRESS_MAX_VERIFY_TURNS=$((SUPPRESS_MAX_VERIFY_TURNS + 1))
+    if [ "$_target_changed" = "1" ] || [ "$SUPPRESS_MAX_VERIFY_TURNS" -ge "$_verify_interval" ]; then
+        suppress_max_verify_write "$top_cores" "$target"
+        SUPPRESS_MAX_VERIFY_TURNS=0
+    fi
     suppress_rate_sync 1
     return 0
 }
@@ -713,9 +803,7 @@ suppress_max_verify_write() {
     local _cur=$(cat "$(cpu_policy_path "$_first")/scaling_max_freq" 2>/dev/null | tr -d ' \r\n')
     case "$_cur" in ''|*[!0-9]*) return 0 ;; esac
     [ "$_cur" = "$_want" ] && return 0
-    for _c in $_cores; do
-        write_freq_with_verify "$(cpu_policy_path "$_c")/scaling_max_freq" "$_want"
-    done
+    write_cpu_nodes_for_cores "$_cores" "scaling_max_freq" "$_want"
     return 0
 }
 
@@ -728,19 +816,27 @@ suppress_rate_sync() {
         _want=0
     fi
     if [ "$_want" = "$SUPPRESS_RATE_ACTIVE" ]; then
-        # 状态未翻转：仍复核节点实际值（幂等，只有不一致时才重写）
+        # 状态稳定时降低复核频率。状态切换和配置更新仍会立即复核。
         if [ "$_want" = "1" ]; then
-            suppress_rate_verify_write
+            local _verify_interval="${SYSFS_VERIFY_INTERVAL:-5}"
+            case "$_verify_interval" in ''|*[!0-9]*|0) _verify_interval=5 ;; esac
+            SUPPRESS_RATE_VERIFY_TURNS=$((SUPPRESS_RATE_VERIFY_TURNS + 1))
+            if [ "$SUPPRESS_RATE_VERIFY_TURNS" -ge "$_verify_interval" ]; then
+                suppress_rate_verify_write
+                SUPPRESS_RATE_VERIFY_TURNS=0
+            fi
         fi
         return 0
     fi
     if [ "$_want" = "1" ]; then
         suppress_rate_apply
         SUPPRESS_RATE_ACTIVE=1
+        SUPPRESS_RATE_VERIFY_TURNS=0
         write_service_log "性能压制：提频速率已软化（up=${SUPPRESS_UP_RATE}us / down=${SUPPRESS_DOWN_RATE}us），频率将在被压低的最高频内平缓爬升"
     else
         release_sched_param
         SUPPRESS_RATE_ACTIVE=0
+        SUPPRESS_RATE_VERIFY_TURNS=0
         write_service_log "性能压制：提频速率已恢复原厂"
     fi
     return 0
@@ -837,10 +933,7 @@ apply_normal_mode() {
         if [ -n "$avail_freqs" ]; then
             final_max=$(get_nearest_freq $i "$target_max")
         fi
-        for core in $cores; do
-            CPU_PATH=$(cpu_policy_path "$core")
-            write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
-        done
+        write_cluster_cpu_node "$i" "scaling_max_freq" "$final_max"
         write_cluster_min $i
         i=$((i+1))
     done
@@ -890,10 +983,7 @@ apply_game_mode() {
             max_freq=$(cat "$CPU_PATH/cpuinfo_max_freq" 2>/dev/null)
         fi
         [ -z "$max_freq" ] && { i=$((i+1)); continue; }
-        for core in $cores; do
-            CPU_PATH=$(cpu_policy_path "$core")
-            write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$max_freq"
-        done
+        write_cpu_nodes_for_cores "$cores" "scaling_max_freq" "$max_freq"
         release_cluster_min "$cores"
         i=$((i+1))
     done
@@ -1012,10 +1102,7 @@ apply_custom_mode() {
         if [ -n "$avail_freqs" ]; then
             final_max=$(get_nearest_freq $i "$target_max")
         fi
-        for core in $cores; do
-            CPU_PATH=$(cpu_policy_path "$core")
-            write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
-        done
+        write_cluster_cpu_node "$i" "scaling_max_freq" "$final_max"
         release_cluster_min "$cores"
         i=$((i+1))
     done
@@ -1095,12 +1182,16 @@ apply_unlock_mode() {
     local i=0
     while [ $i -lt $CLUSTER_COUNT ]; do
         eval "cores=\$CLUSTER_${i}_CORES"
+        local written=" " path core hw_max hw_min
         for core in $cores; do
-            CPU_PATH=$(cpu_policy_path "$core")
-            local hw_max=$(cat "$CPU_PATH/cpuinfo_max_freq" 2>/dev/null)
-            local hw_min=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
-            [ -n "$hw_max" ] && write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$hw_max"
-            [ -n "$hw_min" ] && write_freq_with_verify "$CPU_PATH/scaling_min_freq" "$hw_min"
+            path=$(cpu_policy_path "$core" 2>/dev/null)
+            [ -n "$path" ] || continue
+            case "$written" in *" $path "*) continue ;; esac
+            written="$written$path "
+            hw_max=$(cat "$path/cpuinfo_max_freq" 2>/dev/null)
+            hw_min=$(cat "$path/cpuinfo_min_freq" 2>/dev/null)
+            [ -n "$hw_max" ] && write_freq_with_verify "$path/scaling_max_freq" "$hw_max"
+            [ -n "$hw_min" ] && write_freq_with_verify "$path/scaling_min_freq" "$hw_min"
         done
         i=$((i+1))
     done
@@ -1235,8 +1326,11 @@ is_game_pkg() {
 }
 
 is_custom_pkg() {
-    [ -z "$CUSTOM_CONFIG" ] && return 1
-    echo "$CUSTOM_CONFIG" | awk -v p="$1" '$1==p{found=1} END{exit !found}'
+    [ -n "$CUSTOM_PKGS" ] || return 1
+    case " $CUSTOM_PKGS " in
+        *" $1 "*) return 0 ;;
+    esac
+    return 1
 }
 
 # 一次获取进程列表，精确比对主进程和 :子进程，避免逐个 pidof。
@@ -1258,6 +1352,25 @@ is_whitelist_alive() {
     return 1
 }
 
+# 游戏退出确认期间缓存白名单存活结果，避免每 2 秒执行一次全量 ps -A。
+# 默认每 4 秒复核一次，首次进入确认流程会立即检查。
+WHITELIST_ALIVE_LAST_TURN=-999
+WHITELIST_ALIVE_CACHE=0
+WHITELIST_ALIVE_INTERVAL=2
+whitelist_alive_cached() {
+    local interval="${WHITELIST_ALIVE_INTERVAL:-2}"
+    case "$interval" in ''|*[!0-9]*|0) interval=2 ;; esac
+    if [ "$WHITELIST_ALIVE_LAST_TURN" -lt 0 ] || [ $((LOOP_TURNS - WHITELIST_ALIVE_LAST_TURN)) -ge "$interval" ]; then
+        if is_whitelist_alive; then
+            WHITELIST_ALIVE_CACHE=1
+        else
+            WHITELIST_ALIVE_CACHE=0
+        fi
+        WHITELIST_ALIVE_LAST_TURN="$LOOP_TURNS"
+    fi
+    [ "$WHITELIST_ALIVE_CACHE" = "1" ]
+}
+
 # 多源采集前台包名（结果写入全局 TOP_PKG_RESULT；返回 0 表示得到有效包名，1 表示采集失败）
 TOP_PKG_RESULT=""
 get_top_package() {
@@ -1269,7 +1382,9 @@ get_top_package() {
     # 优先可信的当前焦点。同一来源有多个候选时维持游戏优先。
     # 最近任务可能长期保留已退出的游戏，不作为前台证据。
     local src
-    for src in window activities window_displays front_focus window_windows activity_top; do
+    # cmd activity get-front-focus 通常比完整 dumpsys window 更轻，优先使用。
+    # 返回为空或格式不兼容时再回退到原有多源采集。
+    for src in front_focus window activities window_displays window_windows activity_top; do
         case "$src" in
             window) set -- window ;;
             activities) set -- activity activities ;;
@@ -1383,12 +1498,17 @@ EXIT_HIT_COUNT=0
 
 while true; do
     LOOP_TURNS=$((LOOP_TURNS + 1))
+    CONFIG_RELOADED=0
 
     CURRENT_CONFIG_MODIFY=""
     [ -r "$CONFIG_LOCK_FILE" ] && read -r CURRENT_CONFIG_MODIFY < "$CONFIG_LOCK_FILE"
     if [ "$CURRENT_CONFIG_MODIFY" != "$CONFIG_LAST_MODIFY" ]; then
+        CONFIG_RELOADED=1
         write_service_log "检测到配置更新，重新加载配置"
         load_config
+        SYSFS_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
+        SUPPRESS_MAX_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
+        SUPPRESS_RATE_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
         SUPPRESS_LAST_BASE=""
         case $(cat "$STATE_FILE" 2>/dev/null) in
             game) apply_game_mode "$(cat "$MODDIR/current_game_pkg" 2>/dev/null)" 1 ;;
@@ -1478,7 +1598,7 @@ while true; do
                     EXIT_HIT_COUNT=1
                 fi
                 # R3.3：游戏模式下白名单进程仍存活 → 保持游戏模式
-                if [ "$CUR_MODE" = "game" ] && is_whitelist_alive; then
+                if [ "$CUR_MODE" = "game" ] && whitelist_alive_cached; then
                     EXIT_HIT_LAST=""
                     EXIT_HIT_COUNT=0
                 elif [ "$EXIT_HIT_COUNT" -ge "$GAME_EXIT_CONFIRM" ]; then
@@ -1496,7 +1616,7 @@ while true; do
         TOP_PKG_LAST="$TOP_PKG"
     else
         # 未采集到有效前台包（空 / 全部为噪声包）→ v14.1：按「非白名单前台」处理，默认回落日用限频
-        if [ "$CUR_MODE" = "game" ] && is_whitelist_alive; then
+        if [ "$CUR_MODE" = "game" ] && whitelist_alive_cached; then
             EXIT_HIT_LAST=""
             EXIT_HIT_COUNT=0
         elif [ "$CUR_MODE" = "game" ] || [ "$CUR_MODE" = "custom" ]; then
@@ -1520,9 +1640,20 @@ while true; do
     apply_suppress
 
     # v14.1：软化值校验覆盖日常限频与游戏白名单期（两态下 apply_suppress 均保持软化值，失配时可补写）
-    case "$(cat "$STATE_FILE" 2>/dev/null)" in
-        normal|game) verify_sched_param ;;
-    esac
+    SYSFS_VERIFY_TURNS=$((SYSFS_VERIFY_TURNS + 1))
+    _verify_interval="${SYSFS_VERIFY_INTERVAL:-5}"
+    case "$_verify_interval" in ''|*[!0-9]*|0) _verify_interval=5 ;; esac
+    if [ "$CONFIG_RELOADED" = "1" ] || [ "$SYSFS_VERIFY_TURNS" -ge "$_verify_interval" ]; then
+        case "$(cat "$STATE_FILE" 2>/dev/null)" in
+            normal|game)
+                # 压制软化开启时由 suppress_rate_sync 单独复核，避免同一轮重复读取节点。
+                if [ "$PERF_SUPPRESS" != "1" ] || [ "$SUPPRESS_RATE_ACTIVE" != "1" ]; then
+                    verify_sched_param
+                fi
+                ;;
+        esac
+        SYSFS_VERIFY_TURNS=0
+    fi
 
     clean_logs
     sleep $CHECK_INTERVAL

@@ -9,6 +9,7 @@ legacy_active snapdragon_full_arch && exit 0
 MODDIR=${0%/*}
 LOG_FILE="$MODDIR/运行日志.log"
 STATE_FILE="$MODDIR/current_state"
+FREQ_CHMOD_NODES=" "
 
 cpu_policy_path() {
     local core="$1" p list token lo hi
@@ -54,7 +55,13 @@ write_freq_with_verify() {
     if [ "$current_value" = "$target_value" ]; then
         return 0
     fi
-    chmod 644 "$node_path" 2>/dev/null
+    case "$FREQ_CHMOD_NODES" in
+        *" $node_path "*) ;;
+        *)
+            chmod 644 "$node_path" 2>/dev/null
+            FREQ_CHMOD_NODES="$FREQ_CHMOD_NODES$node_path "
+            ;;
+    esac
     while [ $retry_count -lt $max_retry ]; do
         echo "$target_value" > "$node_path" 2>/dev/null
         [ "$retry_count" -eq 0 ] || sleep 0.1
@@ -90,6 +97,18 @@ wait_for_node() {
     [ -f "$node_path" ] && return 0 || return 1
 }
 
+write_cpu_nodes_for_cores() {
+    local cores="$1" node="$2" value="$3" core path written=" "
+    for core in $cores; do
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in *" $path "*) continue ;; esac
+        written="$written$path "
+        wait_for_node "$path/$node" || continue
+        write_freq_with_verify "$path/$node" "$value"
+    done
+}
+
 apply_cluster_min() {
     local cid="$1"
     local cores=""
@@ -97,21 +116,26 @@ apply_cluster_min() {
     eval "target_min=\$CLUSTER_${cid}_MIN"
     eval "cores=\$CLUSTER_${cid}_CORES"
     case "$target_min" in ''|*[!0-9]*) target_min=0 ;; esac
+    local core path written=" " v
     for core in $cores; do
-        CPU_PATH=$(cpu_policy_path "$core")
-        wait_for_node "$CPU_PATH/scaling_min_freq"
-        local v="$target_min"
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in *" $path "*) continue ;; esac
+        written="$written$path "
+        wait_for_node "$path/scaling_min_freq"
+        v="$target_min"
         if [ "$v" -le 0 ]; then
-            v=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
+            v=$(cat "$path/cpuinfo_min_freq" 2>/dev/null)
             [ -z "$v" ] && continue
         fi
-        write_freq_with_verify "$CPU_PATH/scaling_min_freq" "$v"
+        write_freq_with_verify "$path/scaling_min_freq" "$v"
     done
 }
 
 write_boot_log "==================== 开机锁频启动 ===================="
 if [ -f "$MODDIR/module.conf" ]; then
     . "$MODDIR/module.conf"
+    [ -f "$MODDIR/hardware_freqs.conf" ] && . "$MODDIR/hardware_freqs.conf"
     write_boot_log "全局配置加载成功，CPU集群数量：$CLUSTER_COUNT"
 else
     write_boot_log "❌ 全局配置文件缺失，开机锁频失败"
@@ -143,11 +167,7 @@ while [ $i -lt $CLUSTER_COUNT ]; do
         done
         [ "$best" -gt 0 ] && final_max=$best
     fi
-    for core in $cores; do
-        CPU_PATH=$(cpu_policy_path "$core")
-        wait_for_node "$CPU_PATH/scaling_max_freq"
-        write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
-    done
+    write_cpu_nodes_for_cores "$cores" "scaling_max_freq" "$final_max"
     apply_cluster_min $i
     i=$((i+1))
 done

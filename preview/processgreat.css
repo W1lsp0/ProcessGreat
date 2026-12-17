@@ -127,3 +127,23 @@ body .btn.bwarn,body .btn.bwarn:hover{background:var(--tint);color:var(--P);bord
 #singleModal .opt-card:is(.normal,.game) :is(.opt-icon,.opt-action){background:var(--sf2);color:var(--fg2)}
 #singleModal .opt-card:is(.normal,.game):active{background:var(--tint)}
 #singleModalSub{margin-top:10px}
+
+/* 动态限频页性能规则：长列表只布局视口附近内容，避免移动 WebView 持续重排。 */
+.pg-frequency .aitem,
+.pg-frequency .game-item {
+  content-visibility:auto;
+  contain-intrinsic-size:auto 78px;
+  contain:layout style;
+}
+.pg-frequency .card,
+.pg-frequency .aitem,
+.pg-frequency .game-item,
+.pg-frequency .tab,
+.pg-frequency .btn,
+.pg-frequency .fslot,
+.pg-frequency .toast,
+.pg-frequency .bbar {
+  transition:background-color .12s linear,color .12s linear,
+    border-color .12s linear,box-shadow .12s linear,
+    transform .12s ease-out,opacity .12s linear;
+}
