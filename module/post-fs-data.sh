@@ -109,6 +109,26 @@ write_cpu_nodes_for_cores() {
     done
 }
 
+# 安装阶段已缓存每个集群的首个 policy。先使用缓存，再扫描其余核心，
+# 这样 policy-only 内核在开机阶段仍能覆盖多个 policy，同时少做一次探测。
+write_cpu_nodes_for_cluster() {
+    local cid="$1" node="$2" value="$3" cores="" cached="" path written=" " core
+    eval "cores=\${CLUSTER_${cid}_CORES:-}"
+    eval "cached=\${CLUSTER_${cid}_CPU_PATH:-}"
+    if [ -n "$cached" ] && [ -d "$cached" ]; then
+        wait_for_node "$cached/$node" && write_freq_with_verify "$cached/$node" "$value"
+        written="$written$cached "
+    fi
+    for core in $cores; do
+        path=$(cpu_policy_path "$core" 2>/dev/null)
+        [ -n "$path" ] || continue
+        case "$written" in *" $path "*) continue ;; esac
+        written="$written$path "
+        wait_for_node "$path/$node" || continue
+        write_freq_with_verify "$path/$node" "$value"
+    done
+}
+
 apply_cluster_min() {
     local cid="$1"
     local cores=""
@@ -116,7 +136,18 @@ apply_cluster_min() {
     eval "target_min=\$CLUSTER_${cid}_MIN"
     eval "cores=\$CLUSTER_${cid}_CORES"
     case "$target_min" in ''|*[!0-9]*) target_min=0 ;; esac
-    local core path written=" " v
+    local core path cached written=" " v
+    eval "cached=\${CLUSTER_${cid}_CPU_PATH:-}"
+    if [ -n "$cached" ] && [ -d "$cached" ]; then
+        if wait_for_node "$cached/scaling_min_freq"; then
+            v="$target_min"
+            if [ "$v" -le 0 ]; then
+                v=$(cat "$cached/cpuinfo_min_freq" 2>/dev/null)
+            fi
+            [ -n "$v" ] && write_freq_with_verify "$cached/scaling_min_freq" "$v"
+            written="$written$cached "
+        fi
+    fi
     for core in $cores; do
         path=$(cpu_policy_path "$core" 2>/dev/null)
         [ -n "$path" ] || continue
@@ -167,7 +198,7 @@ while [ $i -lt $CLUSTER_COUNT ]; do
         done
         [ "$best" -gt 0 ] && final_max=$best
     fi
-    write_cpu_nodes_for_cores "$cores" "scaling_max_freq" "$final_max"
+    write_cpu_nodes_for_cluster "$i" "scaling_max_freq" "$final_max"
     apply_cluster_min $i
     i=$((i+1))
 done

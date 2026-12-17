@@ -1455,7 +1455,8 @@ window.ksu={getPackagesInfo:pkgs=>JSON.stringify(JSON.parse(pkgs).map(pkg=>({pac
 const demoRead = k => sessionStorage.getItem('pg.'+k) ?? demoFiles[k] ?? '';
 window.kernelsu={exec: async cmd=>{
     let stdout='';
-    if (cmd.startsWith('pm list packages')) stdout=(cmd.includes(' -s')?['com.miui.home']:Object.keys(samples)).join('\n');
+    if (cmd.includes("sed 's/^/A:/'")) stdout=Object.keys(samples).map(p=>'A:package:'+p).concat(['S:package:com.miui.home']).join('\n');
+    else if (cmd.startsWith('pm list packages')) stdout=(cmd.includes(' -s')?['com.miui.home']:Object.keys(samples)).join('\n');
     else if(cmd.startsWith('cat /sys/devices/system/cpu/present')) stdout='0-7';
     else if(cmd.startsWith('cat ')) stdout=demoRead(cmd.split(' ')[1].replaceAll("'","").split('/').pop());
     else if(cmd.startsWith('pgrep ')) stdout='1001';
@@ -1657,8 +1658,8 @@ window.kernelsu={exec: async cmd=>{
         <div class="card">
             <div class="card-title">模块基础信息</div>
             <div class="irow"><span class="ilabel">模块名称</span><span class="ival">ProcessGreat</span></div>
-            <div class="irow"><span class="ilabel">模块版本</span><span class="ival">v1.0.1</span></div>
-            <div class="irow"><span class="ilabel">页面版本 / 构建</span><span class="ival" id="info-page-ver">页面 v1.0.1 · 构建 2026-12-18</span></div>
+            <div class="irow"><span class="ilabel">模块版本</span><span class="ival">v1.0.2</span></div>
+            <div class="irow"><span class="ilabel">页面版本 / 构建</span><span class="ival" id="info-page-ver">页面 v1.0.2 · 构建 2026-12-18</span></div>
             <div class="irow"><span class="ilabel">WebUI 页面重载</span><span class="ival"><button class="bs btn bxs" onclick="reloadWebUI()">重载页面</button></span>
             </div>
             <div class="irow"><span class="ilabel">模块作者</span><span class="ival">W1lsp0</span></div>
@@ -2493,12 +2494,12 @@ window.kernelsu={exec: async cmd=>{
 
             let pmPkgs = [], pmSys = [];
             try {
-                let pmRes = await execShell("pm list packages 2>/dev/null");
-                pmPkgs = parsePkgLines(pmRes && pmRes.out);
-            } catch (e) { }
-            try {
-                let sysRes = await execShell("pm list packages -s 2>/dev/null");
-                pmSys = parsePkgLines(sysRes && sysRes.out);
+                /* 一次 root 往返同时读取用户包和系统包，减少 WebView 首屏等待与 shell 调用。 */
+                let pmRes = await execShell("pm list packages 2>/dev/null | sed 's/^/A:/' ; pm list packages -s 2>/dev/null | sed 's/^/S:/'");
+                String(pmRes && pmRes.out || '').split("\n").forEach(line => {
+                    if (line.startsWith('A:')) pmPkgs.push(...parsePkgLines(line.slice(2)));
+                    else if (line.startsWith('S:')) pmSys.push(...parsePkgLines(line.slice(2)));
+                });
             } catch (e) { }
             /* pm list packages -s 在本机漏掉部分系统应用（短信/相册/天气等），与已知系统包清单取并集 */
             let sysSet = new Set(pmSys.concat(SYS_EXTRA_PKGS));
@@ -4091,7 +4092,7 @@ ${pkg}=${def}`;
             }
         }
 
-        async function apiRefreshKernel() {
+        async function apiRefreshKernel(refreshEverything = true) {
             if (wmSupported === null) {
                 const r = await execShell("test -f " + MOD_DIR + "/AppOpt-ebpf && echo yes || echo no");
                 wmSupported = (r.out || "").trim() === "yes";
@@ -4104,7 +4105,7 @@ ${pkg}=${def}`;
             }
             apiOnline = !!(st || cfg);
             apiRenderKernel(cl, st, cfg);
-            await apiRefreshEverything();
+            if (refreshEverything) await apiRefreshEverything();
             return apiOnline;
         }
 
@@ -4275,7 +4276,7 @@ ${pkg}=${def}`;
         function apiCollapseAllRules() { document.querySelectorAll("#apiRuleList .rcard").forEach(e => e.classList.remove("open")); }
 
         let apiRuleSig = ""; /* 规则数据指纹，内容没变就不再重建 450 张卡片 */
-        async function apiLoadRules() {
+        async function apiLoadRules(useCachedConfig = false) {
             if (apiOnline) {
                 const d = await apiCall("/api/rules");
                 if (d && Array.isArray(d.rules)) {
@@ -4288,8 +4289,8 @@ ${pkg}=${def}`;
                     return;
                 }
             }
-            const r = await execShell("cat " + CONF_PATH + " 2>/dev/null");
-            apiRuleData = apiGroupsFromConf(r.out || "");
+            const text = useCachedConfig ? rawConfig : (await execShell("cat " + CONF_PATH + " 2>/dev/null")).out;
+            apiRuleData = apiGroupsFromConf(text || "");
             apiRenderApiRules();
         }
 
@@ -4904,7 +4905,7 @@ ${pkg}=${def}`;
         }
 
         /* 页面脚本自检标记：可确认本次加载的 JS 是否为本版本（不影响页面功能） */
-        document.documentElement.setAttribute("data-appopt-page", "v1.0.1");
+        document.documentElement.setAttribute("data-appopt-page", "v1.0.2");
 
         Object.assign(window, {
             switchTab, refreshAll, setFilterConf, setFilterSys, setRuleFilter, selectAllApps, selectNoneApps,
@@ -4949,9 +4950,12 @@ ${pkg}=${def}`;
                 appTypeLoadLocal(); /* 先用手动类型缓存渲染，再与 apptype.json 对齐 */
                 ruleOrderLoadLocal(); /* 先读本机排序缓存，再用 ruleorder.json 对齐 */
                 await Promise.all([loadConf(false), appTypeLoadFile()]);
-                fetchApps();
-                checkStatus();
-                await apiRefreshKernel();
+                const appLoad = fetchApps();
+                const statusLoad = checkStatus();
+                const kernelLoad = apiRefreshKernel(false);
+                await Promise.all([appLoad, statusLoad, kernelLoad]);
+                /* 首屏只拉一次规则数据，避免 apiRefreshKernel 再次读取配置和重建应用列表。 */
+                await apiLoadRules(true);
                 await initWorkMode();
                 ruleOrderLoadFile().then(function (ok) {
                     if (!ok) return;

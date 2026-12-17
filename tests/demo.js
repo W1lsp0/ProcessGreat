@@ -37,7 +37,8 @@ window.ksu={getPackagesInfo:pkgs=>JSON.stringify(JSON.parse(pkgs).map(pkg=>({pac
 const demoRead = k => sessionStorage.getItem('pg.'+k) ?? demoFiles[k] ?? '';
 window.kernelsu={exec: async cmd=>{
     let stdout='';
-    if (cmd.startsWith('pm list packages')) stdout=(cmd.includes(' -s')?['com.miui.home']:Object.keys(samples)).join('\n');
+    if (cmd.includes("sed 's/^/A:/'")) stdout=Object.keys(samples).map(p=>'A:package:'+p).concat(['S:package:com.miui.home']).join('\n');
+    else if (cmd.startsWith('pm list packages')) stdout=(cmd.includes(' -s')?['com.miui.home']:Object.keys(samples)).join('\n');
     else if(cmd.startsWith('cat /sys/devices/system/cpu/present')) stdout='0-7';
     else if(cmd.startsWith('cat ')) stdout=demoRead(cmd.split(' ')[1].replaceAll("'","").split('/').pop());
     else if(cmd.startsWith('pgrep ')) stdout='1001';

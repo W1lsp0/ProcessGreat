@@ -15,6 +15,11 @@ SYSFS_VERIFY_INTERVAL=5
 SYSFS_VERIFY_TURNS=0
 SUPPRESS_MAX_VERIFY_TURNS=0
 SUPPRESS_RATE_VERIFY_TURNS=0
+SUPPRESS_SAMPLE_LAST_TURN=-1
+SUPPRESS_SAMPLE_UPTIME=999
+SUPPRESS_SAMPLE_LOADAVG=0
+SUPPRESS_SAMPLE_CURFREQ=0
+SUPPRESS_SAMPLE_INTERVAL=2
 FREQ_CHMOD_NODES=" "
 CPU_COUNT=""
 CPU_PATH_CACHE_READY=0
@@ -541,8 +546,20 @@ apply_suppress() {
 
     local loop_turn="${LOOP_TURNS:-0}"
     case "$loop_turn" in ''|*[!0-9]*) loop_turn=0 ;; esac
-    local uptime_s=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
-    case "$uptime_s" in ''|*[!0-9]*) uptime_s=999 ;; esac
+    local sample_interval="${SUPPRESS_SAMPLE_INTERVAL:-2}"
+    case "$sample_interval" in ''|*[!0-9]*|0) sample_interval=2 ;; esac
+    local sample_last="${SUPPRESS_SAMPLE_LAST_TURN:--1}"
+    case "$sample_last" in ''|*[!0-9-]*) sample_last=-1 ;; esac
+    if [ "$sample_last" -lt 0 ] || [ $((loop_turn - sample_last)) -ge "$sample_interval" ]; then
+        SUPPRESS_SAMPLE_UPTIME=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
+        case "$SUPPRESS_SAMPLE_UPTIME" in ''|*[!0-9]*) SUPPRESS_SAMPLE_UPTIME=999 ;; esac
+        SUPPRESS_SAMPLE_LOADAVG=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
+        case "$SUPPRESS_SAMPLE_LOADAVG" in ''|*[!0-9.]*) SUPPRESS_SAMPLE_LOADAVG=0 ;; esac
+        SUPPRESS_SAMPLE_CURFREQ=$(cat "$CPUPATH/scaling_cur_freq" 2>/dev/null)
+        case "$SUPPRESS_SAMPLE_CURFREQ" in ''|*[!0-9]*) SUPPRESS_SAMPLE_CURFREQ=0 ;; esac
+        SUPPRESS_SAMPLE_LAST_TURN="$loop_turn"
+    fi
+    local uptime_s="${SUPPRESS_SAMPLE_UPTIME:-999}"
     # 前台包切换打点（冷启动放行窗口）
     if [ -n "$TOP_PKG" ] && [ "$TOP_PKG" != "$SUPPRESS_PKG_LAST" ]; then
         SUPPRESS_PKG_LAST="$TOP_PKG"
@@ -563,14 +580,14 @@ apply_suppress() {
         local ncpu="${CPU_COUNT:-1}"
         case "$ncpu" in ''|*[!0-9]*) ncpu=1 ;; esac
         [ "$ncpu" -lt 1 ] && ncpu=1
-        local la=$(awk '{print $1}' /proc/loadavg 2>/dev/null)
+        local la="${SUPPRESS_SAMPLE_LOADAVG:-0}"
         local load_pct=0
         if [ -n "$la" ]; then
             load_pct=$(awk -v l="$la" -v n="$ncpu" 'BEGIN{v=(l/n)*100; if(v<0)v=0; if(v>999)v=999; printf "%d", v}')
         fi
         case "$load_pct" in ''|*[!0-9]*) load_pct=0 ;; esac
         load_v="$load_pct"
-        local curfreq=$(cat "$CPUPATH/scaling_cur_freq" 2>/dev/null)
+        local curfreq="${SUPPRESS_SAMPLE_CURFREQ:-0}"
         case "$curfreq" in ''|*[!0-9]*) curfreq=0 ;; esac
         if [ "$curfreq" -gt 0 ]; then
             local freq_pct=$((curfreq * 100 / top_max))
@@ -1402,7 +1419,7 @@ get_top_package() {
             activity_top) set -- activity top ;;
             front_focus)
                 command -v cmd >/dev/null 2>&1 || continue
-                _list=$(cmd activity get-front-focus 2>/dev/null | grep -oE 'packageName=[a-zA-Z0-9._]+' | cut -d= -f2)
+                _list=$(cmd activity get-front-focus 2>/dev/null | awk -F'packageName=' 'NF > 1 {v=$2; sub(/[^a-zA-Z0-9._].*/, "", v); if (v != "") print v; exit}')
                 ;;
         esac
         if [ "$src" != front_focus ]; then
@@ -1518,6 +1535,7 @@ while true; do
         SYSFS_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
         SUPPRESS_MAX_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
         SUPPRESS_RATE_VERIFY_TURNS="${SYSFS_VERIFY_INTERVAL:-5}"
+        SUPPRESS_SAMPLE_LAST_TURN=-1
         SUPPRESS_LAST_BASE=""
         case $(cat "$STATE_FILE" 2>/dev/null) in
             game) apply_game_mode "$(cat "$MODDIR/current_game_pkg" 2>/dev/null)" 1 ;;
