@@ -377,6 +377,31 @@ write_freq_with_verify() {
     return $((1-write_success))
 }
 
+# 兼容仅提供 policyN/cpufreq 的内核。related_cpus / affected_cpus
+# 可能使用单核心或核心区间，统一解析后返回实际策略目录。
+cpu_policy_path() {
+    local core="$1" p list token lo hi
+    local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
+    [ -d "$direct" ] && { echo "$direct"; return 0; }
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] || continue
+        for list in "$p/related_cpus" "$p/affected_cpus"; do
+            [ -r "$list" ] || continue
+            for token in $(cat "$list" 2>/dev/null); do
+                case "$token" in
+                    *-*)
+                        lo=${token%-*}; hi=${token#*-}
+                        case "$lo:$hi" in *[!0-9:]*|'') continue ;; esac
+                        [ "$core" -ge "$lo" ] 2>/dev/null && [ "$core" -le "$hi" ] 2>/dev/null && { echo "$p"; return 0; }
+                        ;;
+                    "$core") echo "$p"; return 0 ;;
+                esac
+            done
+        done
+    done
+    echo "$direct"
+}
+
 detect_cpu_clusters() {
     unset CORE_FREQ_LIST
     CORE_FREQ_LIST=""
@@ -463,8 +488,8 @@ align_freq_to_avail() {
     local first_core=$(echo "$cores" | tr ',' ' ' | awk '{print $1}')
     [ -z "$first_core" ] && { echo "$target"; return; }
     local avail=""
-    avail=$(cat /sys/devices/system/cpu/cpu$first_core/cpufreq/scaling_available_frequencies 2>/dev/null)
-    [ -z "$avail" ] && avail=$(cat /sys/devices/system/cpu/cpufreq/policy$first_core/scaling_available_frequencies 2>/dev/null)
+    local cpu_path=$(cpu_policy_path "$first_core")
+    avail=$(cat "$cpu_path/scaling_available_frequencies" 2>/dev/null)
     [ -z "$avail" ] && { echo "$target"; return; }
     local best=0
     for f in $avail; do
@@ -536,7 +561,7 @@ generate_config() {
         # v14.1：最低频率默认值——优先读本集群原生最低频率，读不到用内置默认；不得高于本集群最高
         eval "DEFAULT_MIN=\$DEFAULT_CLUSTER_${i}_MIN"
         FIRST_CORE=$(echo "$cores" | awk '{print $1}')
-        NATIVE_MIN=$(cat "/sys/devices/system/cpu/cpu$FIRST_CORE/cpufreq/cpuinfo_min_freq" 2>/dev/null)
+        NATIVE_MIN=$(cat "$(cpu_policy_path "$FIRST_CORE")/cpuinfo_min_freq" 2>/dev/null)
         case "$NATIVE_MIN" in ''|*[!0-9]*) NATIVE_MIN=0 ;; esac
         FINAL_MIN=$NATIVE_MIN
         [ "$FINAL_MIN" -le 0 ] && FINAL_MIN=${DEFAULT_MIN:-0}
@@ -680,7 +705,9 @@ generate_config() {
     i=0
     while [ $i -lt $CLUSTER_COUNT ]; do
         eval "first_core=\${CLUSTER_${i}_CORES%% *}"
-        AVAIL_FREQS=$(cat /sys/devices/system/cpu/cpu$first_core/cpufreq/scaling_available_frequencies 2>/dev/null | tr ' ' '\n' | sort -nr | tr '\n' ' ')
+        CPU_POLICY=$(cpu_policy_path "$first_core")
+        AVAIL_FREQS=$(cat "$CPU_POLICY/scaling_available_frequencies" 2>/dev/null | tr ' ' '\n' | sort -nr | tr '\n' ' ')
+        echo "CLUSTER_${i}_CPU_PATH=\"$CPU_POLICY\"" >> "$MODPATH/hardware_freqs.conf"
         echo "CLUSTER_${i}_AVAIL_FREQS=\"$AVAIL_FREQS\"" >> "$MODPATH/hardware_freqs.conf"
         i=$((i+1))
     done
@@ -792,6 +819,29 @@ write_freq_with_verify() {
     fi
 }
 
+cpu_policy_path() {
+    local core="$1" p list token lo hi
+    local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
+    [ -d "$direct" ] && { echo "$direct"; return 0; }
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] || continue
+        for list in "$p/related_cpus" "$p/affected_cpus"; do
+            [ -r "$list" ] || continue
+            for token in $(cat "$list" 2>/dev/null); do
+                case "$token" in
+                    *-*)
+                        lo=${token%-*}; hi=${token#*-}
+                        case "$lo:$hi" in *[!0-9:]*|'') continue ;; esac
+                        [ "$core" -ge "$lo" ] 2>/dev/null && [ "$core" -le "$hi" ] 2>/dev/null && { echo "$p"; return 0; }
+                        ;;
+                    "$core") echo "$p"; return 0 ;;
+                esac
+            done
+        done
+    done
+    echo "$direct"
+}
+
 write_operate_log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] 用户操作：$1" >> "$LOG_FILE"
 }
@@ -819,7 +869,7 @@ apply_freq() {
             [ "$best" -gt 0 ] && final_max=$best
         fi
         for core in $cores; do
-            CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+            CPU_PATH=$(cpu_policy_path "$core")
             write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
         done
         i=$((i+1))
@@ -888,7 +938,7 @@ main_menu() {
                 echo "📌 集群$i（核心$cores） | 目标最大：$target_max Hz"
                 echo "-------------------------"
                 for core in $cores; do
-                    CPU_NODE="/sys/devices/system/cpu/cpu$core/cpufreq/scaling_max_freq"
+                    CPU_NODE="$(cpu_policy_path "$core")/scaling_max_freq"
                     if [ -f "$CPU_NODE" ]; then
                         CURRENT_FREQ=$(cat "$CPU_NODE")
                         echo "  核心$core 当前最大：$CURRENT_FREQ Hz"
@@ -936,11 +986,11 @@ main_menu() {
             while [ $i -lt $CLUSTER_COUNT ]; do
                 eval "cores=\$CLUSTER_${i}_CORES"
                 local first_core=$(echo "$cores" | awk '{print $1}')
-                CPU_PATH="/sys/devices/system/cpu/cpu$first_core/cpufreq"
+                CPU_PATH=$(cpu_policy_path "$first_core")
                 NATIVE_MAX=$(cat "$CPU_PATH/cpuinfo_max_freq" 2>/dev/null)
                 [ -z "$NATIVE_MAX" ] && { i=$((i+1)); continue; }
                 for core in $cores; do
-                    CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+                    CPU_PATH=$(cpu_policy_path "$core")
                     chmod 644 "$CPU_PATH/scaling_max_freq" 2>/dev/null
                     write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$NATIVE_MAX"
                 done
@@ -1086,6 +1136,29 @@ fi
 write_operate_log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] 用户操作：$1" >> "$LOG_FILE"
 }
+
+cpu_policy_path() {
+    local core="$1" p list token lo hi
+    local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
+    [ -d "$direct" ] && { echo "$direct"; return 0; }
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] || continue
+        for list in "$p/related_cpus" "$p/affected_cpus"; do
+            [ -r "$list" ] || continue
+            for token in $(cat "$list" 2>/dev/null); do
+                case "$token" in
+                    *-*)
+                        lo=${token%-*}; hi=${token#*-}
+                        case "$lo:$hi" in *[!0-9:]*|'') continue ;; esac
+                        [ "$core" -ge "$lo" ] 2>/dev/null && [ "$core" -le "$hi" ] 2>/dev/null && { echo "$p"; return 0; }
+                        ;;
+                    "$core") echo "$p"; return 0 ;;
+                esac
+            done
+        done
+    done
+    echo "$direct"
+}
 if [ "$(id -u)" -ne 0 ]; then
     echo -e "${RED}❌ 请先输入su获取ROOT权限${NC}"
     sleep 2
@@ -1149,7 +1222,7 @@ while [ $i -lt $CLUSTER_COUNT ]; do
     eval "target_max=\$CLUSTER_${i}_MAX"
     echo "📌 集群$i（核心$cores）"
     for core in $cores; do
-        CPU_NODE="/sys/devices/system/cpu/cpu$core/cpufreq/scaling_max_freq"
+        CPU_NODE="$(cpu_policy_path "$core")/scaling_max_freq"
         if [ -f "$CPU_NODE" ]; then
             CURRENT=$(cat "$CPU_NODE")
             if [ "$CURRENT" = "$target_max" ]; then
@@ -1405,7 +1478,7 @@ PG_PACKAGES
                     echo "❌ 行号$LINE 不存在"
                     continue
                 fi
-                sed -i "/^$LINE_CONTENT/d" "$GAME_LIST_FILE"
+                awk -v target="$LINE_CONTENT" '$0 != target { print }' "$GAME_LIST_FILE" > "$GAME_LIST_FILE.tmp" && mv "$GAME_LIST_FILE.tmp" "$GAME_LIST_FILE"
                 echo "✅ 已删除：$LINE_CONTENT"
                 DEL_COUNT=$((DEL_COUNT+1))
             done
@@ -1503,6 +1576,23 @@ fi
 [ ! -f "$CUSTOM_FILE" ] && > "$CUSTOM_FILE"
 [ ! -f "$GAME_LIST_FILE" ] && > "$GAME_LIST_FILE"
 
+is_valid_pkg() {
+    printf '%s\n' "$1" | grep -qE '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$'
+}
+
+remove_custom_line() {
+    local target="$1"
+    awk -v target="$target" '$0 != target { print }' "$CUSTOM_FILE" > "$CUSTOM_FILE.tmp" && mv "$CUSTOM_FILE.tmp" "$CUSTOM_FILE"
+}
+
+validate_freq_values() {
+    local value
+    for value in "$@"; do
+        case "$value" in ''|*[!0-9]*) return 1 ;; esac
+    done
+    return 0
+}
+
 refresh_service_config() {
     echo "$(date +%s)-$$-$RANDOM" > "$CONFIG_LOCK_FILE"
     echo "✅ 已通知后台服务刷新配置，实时生效"
@@ -1511,10 +1601,12 @@ refresh_service_config() {
 select_cluster_freq() {
     local cluster_id="$1"
     local prompt="$2"
+    local fallback="$3"
     eval "avail_freqs=\$CLUSTER_${cluster_id}_AVAIL_FREQS"
     eval "current_max=\$CLUSTER_${cluster_id}_MAX"
+    [ -z "$fallback" ] && fallback="$current_max"
     if [ -z "$avail_freqs" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     FREQ_ARRAY=$(echo "$avail_freqs" | tr ' ' '\n')
@@ -1525,12 +1617,12 @@ select_cluster_freq() {
     echo "$prompt" >&2
     read -r choice
     if [ -z "$choice" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     choice=$(echo "$choice" | sed 's/[^0-9０-９]//g' | tr '０１２３４５６７８９' '0123456789')
     if [ -z "$choice" ] || [ "$choice" -lt 1 ] || [ "$choice" -gt "$FREQ_COUNT" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     echo "$FREQ_ARRAY" | sed -n "${choice}p"
@@ -1539,10 +1631,12 @@ select_cluster_freq() {
 
 select_gpu_freq() {
     local prompt="$1"
+    local fallback="$2"
     local avail_freqs="$GPU_AVAIL_FREQS"
     local current_max="$GPU_MAX"
+    [ -z "$fallback" ] && fallback="$current_max"
     if [ -z "$avail_freqs" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     FREQ_ARRAY=$(echo "$avail_freqs" | tr ' ' '\n')
@@ -1553,12 +1647,12 @@ select_gpu_freq() {
     echo "$prompt" >&2
     read -r choice
     if [ -z "$choice" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     choice=$(echo "$choice" | sed 's/[^0-9０-９]//g' | tr '０１２３４５６７８９' '0123456789')
     if [ -z "$choice" ] || [ "$choice" -lt 1 ] || [ "$choice" -gt "$FREQ_COUNT" ]; then
-        echo "$current_max"
+        echo "$fallback"
         return 0
     fi
     echo "$FREQ_ARRAY" | sed -n "${choice}p"
@@ -1579,7 +1673,7 @@ show_custom_list() {
             c2=$(echo "$line_content" | awk '{print $4}')
             c3=$(echo "$line_content" | awk '{print $5}')
             gpu=$(echo "$line_content" | awk '{print $6}')
-            comment=$(echo "$line_content" | sed 's/^[^#]*#//' | xargs)
+            comment=$(printf '%s\n' "$line_content" | sed 's/^[^#]*#//' | sed 's/^ //')
             echo "$line_num. 包名: $pkg"
             echo "   频率: 集群0:${c0}Hz 集群1:${c1}Hz 集群2:${c2}Hz 集群3:${c3}Hz GPU:${gpu}Hz"
             [ -n "$comment" ] && echo "   注释: $comment"
@@ -1596,7 +1690,12 @@ add_entry() {
     echo "请输入游戏包名（例：com.tencent.tmgp.sgame）："
     read -r PKG
     [ -z "$PKG" ] && { echo "❌ 包名不能为空"; sleep 1; return; }
-    if grep -q "^$PKG " "$CUSTOM_FILE"; then
+    if ! is_valid_pkg "$PKG"; then
+        echo "❌ 包名格式无效，示例：com.example.game"
+        sleep 1
+        return
+    fi
+    if awk -v p="$PKG" '$1==p {found=1} END{exit !found}' "$CUSTOM_FILE"; then
         echo "❌ 该包名已存在，请先删除或修改"
         sleep 1
         return
@@ -1625,12 +1724,17 @@ add_entry() {
     GPU_SELECTED=$(select_gpu_freq "请选择GPU最大频率的编号（直接回车使用默认）：")
     echo "✅ GPU 已选择：$GPU_SELECTED Hz"
     echo ""
+    if ! validate_freq_values "$C0_MAX" "$C1_MAX" "$C2_MAX" "$C3_MAX" "$GPU_SELECTED"; then
+        echo "❌ 频率值无效，已取消写入"
+        sleep 1
+        return
+    fi
     CONFIG_LINE="$PKG $C0_MAX $C1_MAX $C2_MAX $C3_MAX $GPU_SELECTED"
     [ -n "$COMMENT" ] && CONFIG_LINE="$CONFIG_LINE #$COMMENT"
     echo "$CONFIG_LINE" >> "$CUSTOM_FILE"
     echo "✅ 自定义限频条目添加成功！"
     echo "配置行：$CONFIG_LINE"
-    sed -i "/$PKG/d" "$GAME_LIST_FILE"
+    awk -v p="$PKG" 'BEGIN{OFS=" "} {line=$0; raw=$0; sub(/#.*/, "", raw); sub(/[[:space:]]*$/, "", raw); if (raw != p) print line}' "$GAME_LIST_FILE" > "$GAME_LIST_FILE.tmp" && mv "$GAME_LIST_FILE.tmp" "$GAME_LIST_FILE"
     echo "✅ 已自动从游戏解除限频白名单中删除该包名，彻底避免冲突"
     refresh_service_config
     write_operate_log "添加自定义限频：$CONFIG_LINE"
@@ -1656,7 +1760,7 @@ delete_entry() {
             echo "❌ 序号$LINE 不存在"
             continue
         fi
-        sed -i "/^$LINE_CONTENT/d" "$CUSTOM_FILE"
+        remove_custom_line "$LINE_CONTENT"
         echo "✅ 已删除：$LINE_CONTENT"
         DEL_COUNT=$((DEL_COUNT+1))
     done
@@ -1678,13 +1782,14 @@ modify_entry() {
     LINE_CONTENT=$(grep "^$LINE " "$MODDIR/.tmp_mod_map" | cut -d ' ' -f2-)
     rm -f "$MODDIR/.tmp_mod_map"
     [ -z "$LINE_CONTENT" ] && { echo "❌ 序号不存在"; sleep 1; return; }
+    OLD_LINE="$LINE_CONTENT"
     OLD_PKG=$(echo "$LINE_CONTENT" | awk '{print $1}')
     OLD_C0=$(echo "$LINE_CONTENT" | awk '{print $2}')
     OLD_C1=$(echo "$LINE_CONTENT" | awk '{print $3}')
     OLD_C2=$(echo "$LINE_CONTENT" | awk '{print $4}')
     OLD_C3=$(echo "$LINE_CONTENT" | awk '{print $5}')
     OLD_GPU=$(echo "$LINE_CONTENT" | awk '{print $6}')
-    OLD_COMMENT=$(echo "$LINE_CONTENT" | sed 's/^[^#]*#//' | xargs)
+    OLD_COMMENT=$(printf '%s\n' "$LINE_CONTENT" | sed 's/^[^#]*#//' | sed 's/^ //')
     echo "📌 当前配置："
     echo "包名：$OLD_PKG"
     echo "频率：集群0:${OLD_C0}Hz 集群1:${OLD_C1}Hz 集群2:${OLD_C2}Hz 集群3:${OLD_C3}Hz GPU:${OLD_GPU}Hz"
@@ -1718,7 +1823,7 @@ modify_entry() {
             eval "cores=\$CLUSTER_${i}_CORES"
             eval "old_val=\$OLD_C$i"
             echo "📌 集群$i（核心$cores） | 当前最大：$old_val Hz"
-            selected_freq=$(select_cluster_freq $i "请选择集群$i最大频率的编号（直接回车保持原有）：")
+            selected_freq=$(select_cluster_freq "$i" "请选择集群$i最大频率的编号（直接回车保持原有）：" "$old_val")
             eval "NEW_C$i=$selected_freq"
             echo "✅ 集群$i 已设置：$selected_freq Hz"
             echo ""
@@ -1729,7 +1834,7 @@ modify_entry() {
             i=$((i+1))
         done
         echo "📌 GPU | 当前最大：$OLD_GPU Hz"
-        NEW_GPU=$(select_gpu_freq "请选择GPU最大频率的编号（直接回车保持原有）：")
+        NEW_GPU=$(select_gpu_freq "请选择GPU最大频率的编号（直接回车保持原有）：" "$OLD_GPU")
         echo "✅ GPU 已设置：$NEW_GPU Hz"
     else
         NEW_C0=$OLD_C0
@@ -1738,18 +1843,28 @@ modify_entry() {
         NEW_C3=$OLD_C3
         NEW_GPU=$OLD_GPU
     fi
-    if [ "$NEW_PKG" != "$OLD_PKG" ] && grep -q "^$NEW_PKG " "$CUSTOM_FILE"; then
+    if ! is_valid_pkg "$NEW_PKG"; then
+        echo "❌ 新包名格式无效，示例：com.example.game"
+        sleep 1
+        return
+    fi
+    if [ "$NEW_PKG" != "$OLD_PKG" ] && awk -v p="$NEW_PKG" '$1==p {found=1} END{exit !found}' "$CUSTOM_FILE"; then
         echo "❌ 包名 $NEW_PKG 已存在，请先删除"
+        sleep 1
+        return
+    fi
+    if ! validate_freq_values "$NEW_C0" "$NEW_C1" "$NEW_C2" "$NEW_C3" "$NEW_GPU"; then
+        echo "❌ 频率值无效，已取消写入"
         sleep 1
         return
     fi
     NEW_LINE="$NEW_PKG $NEW_C0 $NEW_C1 $NEW_C2 $NEW_C3 $NEW_GPU"
     [ -n "$NEW_COMMENT" ] && NEW_LINE="$NEW_LINE #$NEW_COMMENT"
-    sed -i "/^$LINE_CONTENT/d" "$CUSTOM_FILE"
+    remove_custom_line "$LINE_CONTENT"
     echo "$NEW_LINE" >> "$CUSTOM_FILE"
     echo ""
     echo "✅ 已更新为：$NEW_LINE"
-    sed -i "/$NEW_PKG/d" "$GAME_LIST_FILE"
+    awk -v p="$NEW_PKG" 'BEGIN{OFS=" "} {line=$0; raw=$0; sub(/#.*/, "", raw); sub(/[[:space:]]*$/, "", raw); if (raw != p) print line}' "$GAME_LIST_FILE" > "$GAME_LIST_FILE.tmp" && mv "$GAME_LIST_FILE.tmp" "$GAME_LIST_FILE"
     echo "✅ 已自动从游戏解除限频白名单中删除该包名，彻底避免冲突"
     refresh_service_config
     write_operate_log "修改自定义限频：$OLD_LINE -> $NEW_LINE"
@@ -1768,7 +1883,7 @@ import_from_game_list() {
         raw_line=$((raw_line+1))
         pkg=$(echo "$line" | sed 's/#.*//; s/[[:space:]]*$//')
         [ -z "$pkg" ] && continue
-        if grep -q "^$pkg " "$CUSTOM_FILE"; then
+        if awk -v p="$pkg" '$1==p {found=1} END{exit !found}' "$CUSTOM_FILE"; then
             continue
         fi
         printf "%d. %s\n" $display_idx "$line"
@@ -1801,7 +1916,7 @@ import_from_game_list() {
     local raw_line=$(echo "$line_info" | awk '{print $2}')
     local pkg=$(echo "$line_info" | awk '{print $3}')
     local original_line=$(echo "$line_info" | cut -d ' ' -f4-)
-    local comment=$(echo "$original_line" | sed 's/^[^#]*#//' | xargs)
+    local comment=$(printf '%s\n' "$original_line" | sed 's/^[^#]*#//' | sed 's/^ //')
     rm -f "$tmpfile"
     echo ""
     echo "✅ 已选择：$original_line"

@@ -1428,7 +1428,7 @@
     </div>
     <nav class="pg-switch" aria-label="功能切换"><a href="index.html" aria-current="page"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/></svg>线程优化</a><a href="frequency.html" onclick="return !confDirty || confirm('有未保存的规则，确认离开吗？')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>动态限频</a></nav>
  </header>
- <nav class="tabs" aria-label="页面"><button class="tab active" id="tab-apps" onclick="switchTab('apps')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>应用</button><button class="tab" id="tab-rules" onclick="switchTab('rules')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 4m3 2h9M4 12l1.5 1.5L8 10m3 2h9M4 18l1.5 1.5L8 16m3 2h9"/></svg>规则</button><button class="tab" id="tab-editor" onclick="switchTab('editor')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v4M6 3v18h4M14 3v5h4M13 18l6-6 2 2-6 6-3 1zM9 11h4"/></svg>配置文件</button><button class="tab" id="tab-info" onclick="switchTab('info')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>状态</button></nav>
+ <nav class="tabs" role="tablist" aria-label="页面"><button type="button" role="tab" aria-selected="true" class="tab active" id="tab-apps" onclick="switchTab('apps')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>应用</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-rules" onclick="switchTab('rules')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6l1.5 1.5L8 4m3 2h9M4 12l1.5 1.5L8 10m3 2h9M4 18l1.5 1.5L8 16m3 2h9"/></svg>规则</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-editor" onclick="switchTab('editor')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v4M6 3v18h4M14 3v5h4M13 18l6-6 2 2-6 6-3 1zM9 11h4"/></svg>配置文件</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-info" onclick="switchTab('info')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>状态</button></nav>
  <span hidden id="bdg-rules"></span>
 <div class="active page" id="page-apps">
         <div class="pg-head"><h2>应用管理</h2><span id="bdg-apps">–</span>
@@ -1498,7 +1498,7 @@
                 <span class="chip" onclick="setRuleFilter('uninstalled',this)">未安装</span>
             </div>
             <div class="hlp" style="margin-bottom: 8px;">
-                <b>说明：</b>以下操作经 <b>127.0.0.1:8889</b> 内核接口直接读写 applist.conf 并热重载；接口不可用时自动改用本地文件写入，规则同样即时生效。
+                <b>说明：</b>以下操作优先经 <b>127.0.0.1:8889</b> 写入并热重载；接口不可用时改用本地文件写入并重载线程服务。
             </div>
             <div id="apiRuleList"></div>
         </div>
@@ -1522,7 +1522,7 @@
             <button class="bs bxs btn" onclick="searchInEditor(-1)">↑</button>
             <button class="bs bxs btn" onclick="searchInEditor(1)">↓</button>
         </div>
-        <div class="hlp"><b>提示：</b>直接编辑配置文件原文，保存后即时生效，无需重启。<br>
+        <div class="hlp"><b>提示：</b>直接编辑配置文件原文，保存后会重载线程服务并生效。<br>
             <b>注意：</b>顶部【自动规则生成工具-自定义模板配置区】请勿随意修改包裹标记，否则自动生成工具将无法正常读取模板。
         </div>
         <textarea class="ced" id="confEditor" spellcheck="false" oninput="confCheckDebounced()"></textarea>
@@ -1679,9 +1679,9 @@
         <button class="berr btn" onclick="batchDeleteRules()">删除</button>
     </div>
 
-    <div class="mov" id="backupModal" onclick="closeBackupModal(event)">
+    <div class="mov" id="backupModal" role="dialog" aria-modal="true" aria-labelledby="backupModalTitle" tabindex="-1" aria-hidden="true" onclick="closeBackupModal(event)">
         <div class="modal">
-            <div class="mtitle">恢复配置文件</div>
+            <div class="mtitle" id="backupModalTitle">恢复配置文件</div>
             <div class="msub">请选择要读取的备份文件（读取后需手动点击保存）</div>
             <div class="fld">
                 <div id="backupListContainer"
@@ -1694,7 +1694,7 @@
         </div>
     </div>
 
-    <div class="mov" id="batchModal" onclick="closeBatchModal(event)">
+    <div class="mov" id="batchModal" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle" tabindex="-1" aria-hidden="true" onclick="closeBatchModal(event)">
         <div class="modal">
             <div class="mtitle" id="batchModalTitle">批量配置应用</div>
             <div class="msub" id="batchModalSub">选择内置模板或自定义核心绑定范围，规则与模块官方模板完全一致</div>
@@ -1900,10 +1900,10 @@
         </div>
     </div>
 
-    <div class="mov" id="singleModal" onclick="closeSingleModal(event)">
+    <div class="mov" id="singleModal" role="dialog" aria-modal="true" aria-labelledby="singleModalTitle" tabindex="-1" aria-hidden="true" onclick="closeSingleModal(event)">
         <div class="modal">
             <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px; flex-wrap:wrap;">
-                <div class="mtitle" style="margin-bottom:0;">编辑应用配置</div>
+                <div class="mtitle" id="singleModalTitle" style="margin-bottom:0;">编辑应用配置</div>
                 <div class="chips-row" id="singleTypeChips"
                     style="margin-bottom:0; width:auto; flex:0 1 auto; justify-content:flex-end; gap:6px;">
                     <span class="chip" data-at="auto" style="flex:0 0 auto; padding:4px 9px; font-size:12px;"
@@ -1916,7 +1916,7 @@
                         onclick="setAppType('game', this)">游戏应用</span>
                 </div>
             </div>
-            <div class="msub" id="singleModalSub">应用类型：<b id="singleTypeNow">自动识别</b> · 应用模板时会同步更新类型</div>
+            <div class="msub" id="singleModalSub">应用类型（仅影响分类与筛选，不改线程规则）：<b id="singleTypeNow">自动识别</b> · 使用下方模板会同步更新类型</div>
             <div class="fld">
                 <details id="pg-detail"><summary></summary><pre></pre></details><input id="singlePkg" readonly
                     style="color:var(--dim); font-family: monospace; text-align: center; width: 100%; padding: 12px; border: 1px solid var(--sf3); border-radius: var(--rs); background: var(--sf2); outline: none;">
@@ -1957,7 +1957,7 @@
         </div>
     </div>
 
-    <div class="mov" id="customDialogModal" style="z-index: 1000;" onclick="closeCustomDialog(event)">
+    <div class="mov" id="customDialogModal" role="dialog" aria-modal="true" aria-labelledby="cdTitle" aria-describedby="cdMsg" tabindex="-1" aria-hidden="true" style="z-index: 1000;" onclick="closeCustomDialog(event)">
         <div class="modal"
             style="max-width: 340px; padding: 24px; text-align: center; border-radius: 20px; margin: auto; max-height: 80vh;">
             <div class="mtitle" id="cdTitle" style="font-size: 16px; margin-bottom: 12px;"></div>
@@ -1972,7 +1972,7 @@
         </div>
     </div>
 
-    <div class="mov" id="apiRuleModal" onclick="closeApiRuleModal(event)">
+    <div class="mov" id="apiRuleModal" role="dialog" aria-modal="true" aria-labelledby="apiRuleTitle" aria-describedby="apiRuleSub" tabindex="-1" aria-hidden="true" onclick="closeApiRuleModal(event)">
         <div class="modal">
             <div class="mtitle" id="apiRuleTitle">新增规则</div>
             <div class="msub" id="apiRuleSub">经 127.0.0.1:8889 内核接口写入并热重载</div>
@@ -1990,7 +1990,7 @@
                 <span class="chip" onclick="apiQuickCpus('hp-core')">hp-core</span>
                 <span class="chip" onclick="apiQuickCpus('all-core')">all-core</span>
             </div>
-            <div class="hlp" style="margin: 12px 0 0;">保存后先尝试内核接口热重载；接口不可用时由本地文件通道写入 applist.conf（base64 落盘），规则同样即时生效。</div>
+            <div class="hlp" style="margin: 12px 0 0;">保存后先尝试内核接口热重载；接口不可用时由本地文件通道写入 applist.conf 并重载线程服务。</div>
             <div class="mbtns">
                 <button class="bs btn" onclick="closeApiRuleModal()">取消</button>
                 <button class="bp btn" onclick="apiSaveRule()">保存并热重载</button>
@@ -1998,9 +1998,9 @@
         </div>
     </div>
 
-    <div class="mov" id="apiSuggestModal" onclick="closeApiSuggestModal(event)">
+    <div class="mov" id="apiSuggestModal" role="dialog" aria-modal="true" aria-labelledby="apiSuggestTitle" tabindex="-1" aria-hidden="true" onclick="closeApiSuggestModal(event)">
         <div class="modal">
-            <div class="mtitle">规则建议</div>
+            <div class="mtitle" id="apiSuggestTitle">规则建议</div>
             <div class="msub">内核采样给出的候选（等价 2.2.6 面板「建议」入口）</div>
             <div class="fld"><label>应用包名（填写后按「线程名」检索建议）</label><input id="apiSugPkg"
                     placeholder="留空 = 检索包名" spellcheck="false" oninput="dbSuggest()"></div>
@@ -2272,14 +2272,23 @@
         // 大规则表分段写临时文件，读回一致后再一次替换，避免截断现有配置。
         async function writeVerified(path, text) {
             const tmp = path + ".tmp." + Date.now() + "." + Math.random().toString(36).slice(2);
+            const expectedBytes = typeof TextEncoder === "function"
+                ? new TextEncoder().encode(String(text)).length
+                : unescape(encodeURIComponent(String(text))).length;
             try {
                 const chunks = text.match(/[\s\S]{1,16000}/gu) || [""];
                 for (const chunk of chunks) {
                     const r = await execShell("printf '%s' " + apiShq(chunk) + " >> " + apiShq(tmp));
                     if (Number(r.code) !== 0) return false;
                 }
-                const check = await execShell("cat " + apiShq(tmp));
-                if (Number(check.code) || check.out.trimEnd() !== text.trimEnd()) return false;
+                const size = await execShell("wc -c < " + apiShq(tmp) + " 2>/dev/null");
+                const sizeText = (size.out || "").trim();
+                if (Number(size.code) || (sizeText && Number(sizeText) !== expectedBytes)) return false;
+                /* 小文件继续做完整回读，大规则表避免把整份文件塞进 WebView/KernelSU stdout。 */
+                if (expectedBytes <= 49152) {
+                    const check = await execShell("cat " + apiShq(tmp));
+                    if (Number(check.code) || check.out.trimEnd() !== text.trimEnd()) return false;
+                }
                 const r = await execShell("chmod 644 " + apiShq(tmp) + " && mv -f " + apiShq(tmp) + " " + apiShq(path));
                 if (Number(r.code) === 0) return true;
             } catch (err) { logDebug(String(err)); }
@@ -2299,8 +2308,14 @@
             renderApps();
             renderRules();
             checkStatus();
-            if (!quiet) showToast("配置已保存", "ok");
-            logDebug("配置已保存到文件");
+            /* 仅改文件不会刷新已运行的 AppOpt 进程，旧规则会继续留在内存中。
+               保存成功后统一请求守护重载，确保游戏模板切换为普通 APP 立即生效。 */
+            let restarted = "";
+            try { restarted = await apiRestartDaemon(); } catch (e) { logDebug("规则守护重载异常：" + String(e)); }
+            if (!quiet) {
+                showToast(restarted ? "配置已保存，线程规则已重载" : "配置已保存，后台服务未确认重载", restarted ? "ok" : "tip");
+            }
+            logDebug(restarted ? "配置已保存并完成线程规则重载，PID " + restarted : "配置已保存，但未确认线程规则重载");
             return true;
         }
 
@@ -2631,7 +2646,7 @@
             if (t === "auto") delete appTypeOverride[pkg]; else appTypeOverride[pkg] = t;
             appTypeChipsRefresh(pkg);
             appTypeApply();
-            showToast("应用类型已设为「" + appTypeLabel(t) + "」", "ok");
+            showToast("应用类型已设为「" + appTypeLabel(t) + "」（仅更新分类，不改线程规则）", "ok");
             const ok = await appTypeSave();
             if (!ok) showToast("类型已生效并缓存本机，但写入 apptype.json 失败", "tip");
         }
@@ -3816,20 +3831,37 @@ ${pkg}=${def}`;
         /* 本地文件落盘：① printf 直写（主通道，不依赖 base64）② base64 兜底（旧通道）
            两条通道互不共用临时文件，规避并发写互相覆盖 */
         async function apiWriteLocal(path, txt) {
-            try { await execShell(apiShTextWrite(path, txt)); } catch (e) { }
-            let r = await execShell("wc -c < " + apiShq(path) + " 2>/dev/null");
-            if (parseInt((r.out || "0").trim(), 10) > 0) return true;
-            const b64 = apiB64Enc(txt);
-            if (!b64) return false;
-            const tmp = API_TMP_B64 + "_" + Math.random().toString(36).slice(2, 8);
-            const cmd = [
-                "printf '%s' " + apiShq(b64) + " > " + tmp,
-                "(base64 -d " + tmp + " 2>/dev/null || busybox base64 -d " + tmp + " 2>/dev/null || toybox base64 -d " + tmp + " 2>/dev/null) > " + apiShq(path) + " 2>/dev/null",
-                "rm -f " + tmp
-            ].join("\n");
-            await execShell(cmd);
-            r = await execShell("wc -c < " + apiShq(path) + " 2>/dev/null");
-            return parseInt((r.out || "0").trim(), 10) > 0;
+            const value = String(txt);
+            const tmp = path + ".tmp." + Date.now() + "." + Math.random().toString(36).slice(2, 8);
+            const expectedBytes = typeof TextEncoder === "function"
+                ? new TextEncoder().encode(value).length
+                : unescape(encodeURIComponent(value)).length;
+            const cleanup = () => execShell("rm -f " + apiShq(tmp) + " " + apiShq(tmp + ".b64"));
+            try {
+                let r = await execShell(apiShTextWrite(tmp, value));
+                let size = await execShell("wc -c < " + apiShq(tmp) + " 2>/dev/null");
+                const sizeText = (size.out || "").trim();
+                let ok = Number(r.code) === 0 && (!sizeText || Number(sizeText) === expectedBytes);
+                if (!ok) {
+                    const b64 = apiB64Enc(value);
+                    if (!b64) return false;
+                    r = await execShell([
+                        "printf '%s' " + apiShq(b64) + " > " + apiShq(tmp + ".b64"),
+                        "(base64 -d " + apiShq(tmp + ".b64") + " 2>/dev/null || busybox base64 -d " + apiShq(tmp + ".b64") + " 2>/dev/null || toybox base64 -d " + apiShq(tmp + ".b64") + " 2>/dev/null) > " + apiShq(tmp) + " 2>/dev/null"
+                    ].join("\n"));
+                    size = await execShell("wc -c < " + apiShq(tmp) + " 2>/dev/null");
+                    const decodedSizeText = (size.out || "").trim();
+                    ok = Number(r.code) === 0 && (!decodedSizeText || Number(decodedSizeText) === expectedBytes);
+                }
+                if (!ok) return false;
+                r = await execShell("chmod 644 " + apiShq(tmp) + " && mv -f " + apiShq(tmp) + " " + apiShq(path));
+                return Number(r.code) === 0;
+            } catch (e) {
+                logDebug("本地文件写入失败：" + (e && e.message ? e.message : e));
+                return false;
+            } finally {
+                await cleanup();
+            }
         }
 
         /* 读改写 AppOpt.json（保留未知键；web_enable 保持 true） */
@@ -4260,9 +4292,11 @@ ${pkg}=${def}`;
             closeApiRuleModal();
             if (res.confOk) {
                 apiLocalPutRule(pkg, thread, spec);
-                if (!apiOnline) showToast("内核接口不可用，已写入 applist.conf（本地通道，即时生效）", "ok");
+                if (!apiOnline && res.restarted) showToast("内核接口不可用，已写入 applist.conf 并重载线程服务", "ok");
+                else if (!apiOnline) showToast("内核接口不可用，已写入 applist.conf，未确认线程服务重载", "tip");
                 else if (res.kernelOk > 0) showToast("规则已保存并经内核接口热重载", "ok");
-                else showToast("规则已写入 applist.conf（内核接口未响应，重启内核后生效）", "ok");
+                else if (res.restarted) showToast("规则已写入 applist.conf 并重载线程服务", "ok");
+                else showToast("规则已写入 applist.conf，线程服务未确认重载", "tip");
             } else {
                 showToast("保存失败：内核接口与本地写入均失败", "err");
             }
@@ -4373,11 +4407,18 @@ ${pkg}=${def}`;
             if (!cmds.length) return { kernelOk: 0, confOk: false, addOk: false };
             const r = await execShell(cmds.join("\n"));
             const out = r.out || "";
-            return {
+            const result = {
                 kernelOk: (out.match(/__K_OK__/g) || []).length,
                 confOk: out.indexOf("__CONF_OK__") >= 0,
                 addOk: out.indexOf("__ADD_OK__") >= 0
             };
+            /* 接口不可用时，applist.conf 的本地改写也需要让已运行的守护进程重新读入。
+               这条兜底路径覆盖新增、删除和重命名，避免界面显示已更新而内核仍使用旧规则。 */
+            const kernelIncomplete = apiOnline && kernel.length > 0 && result.kernelOk < kernel.length;
+            if ((result.confOk || result.addOk) && (!apiOnline || kernelIncomplete)) {
+                try { result.restarted = !!(await apiRestartDaemon()); } catch (e) { result.restarted = false; }
+            }
+            return result;
         }
 
         /* 本地数据先行同步：删除后立刻让上方「N 条」角标变少，并同步应用页「已配置」标记 */
@@ -4465,7 +4506,7 @@ ${pkg}=${def}`;
             if (res.confOk || res.kernelOk > 0) {
                 apiLocalDropRow(pkg, thread);
                 const confNote = confSyncAfterRuleDelete();
-                showToast((res.kernelOk > 0 ? "已删除并经内核热重载" : "已删除（applist.conf 本地通道）") + confNote, "ok");
+                showToast((res.kernelOk > 0 ? "已删除并经内核热重载" : res.restarted ? "已删除并重载线程服务" : "已删除（本地通道，未确认重载）") + confNote, res.restarted || res.kernelOk > 0 ? "ok" : "tip");
             } else {
                 showToast("删除失败：内核接口与本地文件均未生效", "fail");
             }
@@ -4494,7 +4535,7 @@ ${pkg}=${def}`;
             if (res.confOk || res.kernelOk > 0) {
                 apiLocalDropPkg(pkg);
                 const confNote = confSyncAfterRuleDelete();
-                showToast("已删除整包 " + cnt + " 条规则" + (res.kernelOk > 0 ? "（内核已热重载）" : "（本地通道，内核已同步）") + confNote, "ok");
+                showToast("已删除整包 " + cnt + " 条规则" + (res.kernelOk > 0 ? "（内核已热重载）" : res.restarted ? "（线程服务已重载）" : "（本地通道，未确认重载）") + confNote, res.restarted || res.kernelOk > 0 ? "ok" : "tip");
             } else {
                 showToast("删除失败：内核接口与本地文件均未生效", "fail");
             }
@@ -4520,7 +4561,7 @@ ${pkg}=${def}`;
                     apiRenderApiRules();
                     renderApps();
                 } catch (e) { logDebug("重命名本地同步异常：" + (e && e.message)); }
-                showToast(res.kernelOk > 0 ? "已重命名并经内核接口热重载" : "已在 applist.conf 中重命名（本地通道）", "ok");
+                showToast(res.kernelOk > 0 ? "已重命名并经内核接口热重载" : res.restarted ? "已在 applist.conf 中重命名并重载线程服务" : "已在 applist.conf 中重命名，未确认重载", res.restarted || res.kernelOk > 0 ? "ok" : "tip");
             } else {
                 showToast("重命名失败：内核接口与本地写入均失败", "err");
             }

@@ -10,6 +10,29 @@ MODDIR=${0%/*}
 LOG_FILE="$MODDIR/运行日志.log"
 STATE_FILE="$MODDIR/current_state"
 
+cpu_policy_path() {
+    local core="$1" p list token lo hi
+    local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
+    [ -d "$direct" ] && { echo "$direct"; return 0; }
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] || continue
+        for list in "$p/related_cpus" "$p/affected_cpus"; do
+            [ -r "$list" ] || continue
+            for token in $(cat "$list" 2>/dev/null); do
+                case "$token" in
+                    *-*)
+                        lo=${token%-*}; hi=${token#*-}
+                        case "$lo:$hi" in *[!0-9:]*|'') continue ;; esac
+                        [ "$core" -ge "$lo" ] 2>/dev/null && [ "$core" -le "$hi" ] 2>/dev/null && { echo "$p"; return 0; }
+                        ;;
+                    "$core") echo "$p"; return 0 ;;
+                esac
+            done
+        done
+    done
+    echo "$direct"
+}
+
 get_timestamp() {
     local year=$(date +%Y 2>/dev/null)
     if [ -z "$year" ] || [ "$year" -le 2000 ]; then
@@ -75,7 +98,7 @@ apply_cluster_min() {
     eval "cores=\$CLUSTER_${cid}_CORES"
     case "$target_min" in ''|*[!0-9]*) target_min=0 ;; esac
     for core in $cores; do
-        CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+        CPU_PATH=$(cpu_policy_path "$core")
         wait_for_node "$CPU_PATH/scaling_min_freq"
         local v="$target_min"
         if [ "$v" -le 0 ]; then
@@ -121,7 +144,7 @@ while [ $i -lt $CLUSTER_COUNT ]; do
         [ "$best" -gt 0 ] && final_max=$best
     fi
     for core in $cores; do
-        CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+        CPU_PATH=$(cpu_policy_path "$core")
         wait_for_node "$CPU_PATH/scaling_max_freq"
         write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
     done

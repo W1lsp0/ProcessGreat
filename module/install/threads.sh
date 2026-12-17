@@ -322,7 +322,6 @@ load_templates_from_conf() {
     
     DEFAULT_APP_TEMPLATE="
 # =================={{APP_NAME}}=====================
-{{PKG_NAME}}{{PKG_NAME}}=3-4
 {{PKG_NAME}}{Thread-*}=3-4
 {{PKG_NAME}}{Thread*}=3-4
 {{PKG_NAME}}{*[!e]Thread}=3-4
@@ -393,7 +392,14 @@ auto_backup_conf() {
 check_rule_exist() {
     local PKG_NAME="$1"
     local SILENT_MODE="$2"
-    if grep -v "^#" "$CONF_PATH" | grep -F "^$PKG_NAME" >/dev/null 2>&1; then
+    if awk -v p="$PKG_NAME" '
+        /^[[:space:]]*#/ { next }
+        {
+            s=$0; sub(/^[[:space:]]*/, "", s)
+            if (index(s, p) == 1 && (substr(s, length(p)+1, 1) == "=" || substr(s, length(p)+1, 1) == "{" || substr(s, length(p)+1, 1) == ":")) found=1
+        }
+        END { exit !found }
+    ' "$CONF_PATH"; then
         if [ "$SILENT_MODE" = "-s" ]; then
             return 1
         else
@@ -417,12 +423,20 @@ check_pkg_name() {
         sleep 2
         return 1
     fi
-    if ! echo "$PKG_NAME" | grep -q "\." || echo "$PKG_NAME" | grep -q "[[:space:]]"; then
-        echo "❌ 包名格式无效！必须包含.且无空格" | tee -a "$RUN_LOG"
+    if ! printf '%s\n' "$PKG_NAME" | grep -qE '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$'; then
+        echo "❌ 包名格式无效！示例：com.example.app" | tee -a "$RUN_LOG"
         sleep 2
         return 1
     fi
     return 0
+}
+
+escape_sed_replacement() {
+    printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
+reload_thread_service() {
+    sh /data/adb/modules/ProcessGreat/service.sh --restart >/dev/null 2>&1
 }
 
 generate_app_rule_single() {
@@ -448,7 +462,9 @@ generate_app_rule_single() {
 
     check_rule_exist "$PKG_NAME" || return 1
 
-    RULE_CONTENT=$(echo "$APP_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG_NAME/g" | sed "s/{{APP_NAME}}/$APP_NAME/g")
+    PKG_ESC=$(escape_sed_replacement "$PKG_NAME")
+    NAME_ESC=$(escape_sed_replacement "$APP_NAME")
+    RULE_CONTENT=$(printf '%s\n' "$APP_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
 
     echo "生成的规则内容：" >> "$RUN_LOG"
     echo "$RULE_CONTENT" >> "$RUN_LOG"
@@ -470,7 +486,11 @@ generate_app_rule_single() {
         1)
             chmod 644 "$CONF_PATH"
             echo "$RULE_CONTENT" >> "$CONF_PATH"
-            echo "✅ 规则已成功追加到配置文件，无需重启，即时生效" | tee -a "$RUN_LOG"
+            if reload_thread_service; then
+                echo "✅ 规则已追加并请求线程服务重载" | tee -a "$RUN_LOG"
+            else
+                echo "⚠️ 规则已追加，但线程服务未确认重载" | tee -a "$RUN_LOG"
+            fi
             ;;
         2)
             echo "$RULE_CONTENT" > "$TEMP_RULE"
@@ -515,10 +535,14 @@ generate_game_rule_single() {
     echo "选择的规则模板类型：$RULE_TYPE" >> "$RUN_LOG"
 
     if [ "$RULE_TYPE" = "1" ]; then
-        RULE_CONTENT=$(echo "$UNITY_GAME_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG_NAME/g" | sed "s/{{APP_NAME}}/$GAME_NAME/g")
+        PKG_ESC=$(escape_sed_replacement "$PKG_NAME")
+        NAME_ESC=$(escape_sed_replacement "$GAME_NAME")
+        RULE_CONTENT=$(printf '%s\n' "$UNITY_GAME_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
         echo "已生成【有UnityMain】规则模板" >> "$RUN_LOG"
     else
-        RULE_CONTENT=$(echo "$NO_UNITY_GAME_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG_NAME/g" | sed "s/{{APP_NAME}}/$GAME_NAME/g")
+        PKG_ESC=$(escape_sed_replacement "$PKG_NAME")
+        NAME_ESC=$(escape_sed_replacement "$GAME_NAME")
+        RULE_CONTENT=$(printf '%s\n' "$NO_UNITY_GAME_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
         echo "已生成【无UnityMain】规则模板" >> "$RUN_LOG"
     fi
 
@@ -542,7 +566,11 @@ generate_game_rule_single() {
         1)
             chmod 644 "$CONF_PATH"
             echo "$RULE_CONTENT" >> "$CONF_PATH"
-            echo "✅ 规则已成功追加到配置文件，无需重启，即时生效" | tee -a "$RUN_LOG"
+            if reload_thread_service; then
+                echo "✅ 规则已追加并请求线程服务重载" | tee -a "$RUN_LOG"
+            else
+                echo "⚠️ 规则已追加，但线程服务未确认重载" | tee -a "$RUN_LOG"
+            fi
             ;;
         2)
             echo "$RULE_CONTENT" > "$TEMP_RULE"
@@ -661,8 +689,14 @@ generate_app_rule_batch() {
         APP_NAME=${APP_NAME:-$PKG}
         PKG_INDEX=$((PKG_INDEX+1))
 
-        SINGLE_RULE=$(echo "$APP_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG/g" | sed "s/{{APP_NAME}}/$APP_NAME/g")
-        TOTAL_RULE_CONTENT="$TOTAL_RULE_CONTENT$SINGLE_RULE"
+        PKG_ESC=$(escape_sed_replacement "$PKG")
+        NAME_ESC=$(escape_sed_replacement "$APP_NAME")
+        SINGLE_RULE=$(printf '%s\n' "$APP_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
+        if [ -z "$TOTAL_RULE_CONTENT" ]; then
+            TOTAL_RULE_CONTENT="$SINGLE_RULE"
+        else
+            TOTAL_RULE_CONTENT=$(printf '%s\n\n%s' "$TOTAL_RULE_CONTENT" "$SINGLE_RULE")
+        fi
         echo "已生成【$APP_NAME】规则" >> "$RUN_LOG"
     done
 
@@ -684,7 +718,11 @@ generate_app_rule_batch() {
         1)
             chmod 644 "$CONF_PATH"
             echo "$TOTAL_RULE_CONTENT" >> "$CONF_PATH"
-            echo "✅ 所有规则已成功追加到配置文件，无需重启，即时生效" | tee -a "$RUN_LOG"
+            if reload_thread_service; then
+                echo "✅ 所有规则已追加并请求线程服务重载" | tee -a "$RUN_LOG"
+            else
+                echo "⚠️ 所有规则已追加，但线程服务未确认重载" | tee -a "$RUN_LOG"
+            fi
             ;;
         2)
             echo "$TOTAL_RULE_CONTENT" > "$TEMP_RULE"
@@ -809,15 +847,21 @@ generate_game_rule_batch() {
         GAME_NAME=${GAME_NAME:-$PKG}
         PKG_INDEX=$((PKG_INDEX+1))
 
+        PKG_ESC=$(escape_sed_replacement "$PKG")
+        NAME_ESC=$(escape_sed_replacement "$GAME_NAME")
         if [ "$RULE_TYPE" = "1" ]; then
-            SINGLE_RULE=$(echo "$UNITY_GAME_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG/g" | sed "s/{{APP_NAME}}/$GAME_NAME/g")
+            SINGLE_RULE=$(printf '%s\n' "$UNITY_GAME_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
             echo "已生成【$GAME_NAME】有UnityMain规则" >> "$RUN_LOG"
         else
-            SINGLE_RULE=$(echo "$NO_UNITY_GAME_TEMPLATE" | sed "s/{{PKG_NAME}}/$PKG/g" | sed "s/{{APP_NAME}}/$GAME_NAME/g")
+            SINGLE_RULE=$(printf '%s\n' "$NO_UNITY_GAME_TEMPLATE" | sed "s|{{PKG_NAME}}|$PKG_ESC|g; s|{{APP_NAME}}|$NAME_ESC|g")
             echo "已生成【$GAME_NAME】无UnityMain规则" >> "$RUN_LOG"
         fi
 
-        TOTAL_RULE_CONTENT="$TOTAL_RULE_CONTENT$SINGLE_RULE"
+        if [ -z "$TOTAL_RULE_CONTENT" ]; then
+            TOTAL_RULE_CONTENT="$SINGLE_RULE"
+        else
+            TOTAL_RULE_CONTENT=$(printf '%s\n\n%s' "$TOTAL_RULE_CONTENT" "$SINGLE_RULE")
+        fi
     done
 
     echo ""
@@ -838,7 +882,11 @@ generate_game_rule_batch() {
         1)
             chmod 644 "$CONF_PATH"
             echo "$TOTAL_RULE_CONTENT" >> "$CONF_PATH"
-            echo "✅ 所有规则已成功追加到配置文件，无需重启，即时生效" | tee -a "$RUN_LOG"
+            if reload_thread_service; then
+                echo "✅ 所有规则已追加并请求线程服务重载" | tee -a "$RUN_LOG"
+            else
+                echo "⚠️ 所有规则已追加，但线程服务未确认重载" | tee -a "$RUN_LOG"
+            fi
             ;;
         2)
             echo "$TOTAL_RULE_CONTENT" > "$TEMP_RULE"
@@ -1025,7 +1073,6 @@ load_templates_from_conf() {
     
     DEFAULT_APP_TEMPLATE="
 # =================={{APP_NAME}}=====================
-{{PKG_NAME}}{{PKG_NAME}}=3-4
 {{PKG_NAME}}{Thread-*}=3-4
 {{PKG_NAME}}{Thread*}=3-4
 {{PKG_NAME}}{*[!e]Thread}=3-4
@@ -1082,7 +1129,22 @@ is_game() {
 }
 
 pkg_exists() {
-    grep -v "^#" "$CONF_PATH" | grep -F "$1" >/dev/null 2>&1
+    awk -v p="$1" '
+        /^[[:space:]]*#/ { next }
+        {
+            s=$0; sub(/^[[:space:]]*/, "", s)
+            if (index(s, p) == 1 && (substr(s, length(p)+1, 1) == "=" || substr(s, length(p)+1, 1) == "{" || substr(s, length(p)+1, 1) == ":")) found=1
+        }
+        END { exit !found }
+    ' "$CONF_PATH"
+}
+
+escape_sed_replacement() {
+    printf '%s' "$1" | sed 's/[\\&|]/\\&/g'
+}
+
+reload_thread_service() {
+    sh /data/adb/modules/ProcessGreat/service.sh --restart >/dev/null 2>&1
 }
 
 insert_app_rules() {
@@ -1193,16 +1255,18 @@ main() {
             if [ -z "$GAME_COMMENTS" ]; then
                 GAME_COMMENTS="$comment"
             else
-                GAME_COMMENTS="${GAME_COMMENTS}\n\n$comment"
+                GAME_COMMENTS=$(printf '%s\n\n%s' "$GAME_COMMENTS" "$comment")
             fi
             GAME_COUNT=$((GAME_COUNT+1))
             echo "🎮 游戏: $app_name ($pkg)" >> "$RUN_LOG"
         else
-            rule=$(echo "$APP_TEMPLATE" | sed "s/{{PKG_NAME}}/$pkg/g" | sed "s/{{APP_NAME}}/$app_name/g")
+            pkg_esc=$(escape_sed_replacement "$pkg")
+            name_esc=$(escape_sed_replacement "$app_name")
+            rule=$(printf '%s\n' "$APP_TEMPLATE" | sed "s|{{PKG_NAME}}|$pkg_esc|g; s|{{APP_NAME}}|$name_esc|g")
             if [ -z "$APP_RULES" ]; then
                 APP_RULES="$rule"
             else
-                APP_RULES="${APP_RULES}\n\n$rule"
+                APP_RULES=$(printf '%s\n\n%s' "$APP_RULES" "$rule")
             fi
             APP_COUNT=$((APP_COUNT+1))
             echo "📱 APP: $app_name ($pkg)" >> "$RUN_LOG"
@@ -1220,6 +1284,14 @@ main() {
     if [ -n "$GAME_COMMENTS" ]; then
         insert_game_comments "$GAME_COMMENTS"
         echo "✅ 已添加 $GAME_COUNT 条游戏注释" | tee -a "$RUN_LOG"
+    fi
+
+    if [ -n "$APP_RULES" ]; then
+        if reload_thread_service; then
+            echo "✅ 新增线程规则已请求服务重载" | tee -a "$RUN_LOG"
+        else
+            echo "⚠️ 新增线程规则已写入，但线程服务未确认重载" | tee -a "$RUN_LOG"
+        fi
     fi
 
     if [ $SKIPPED -gt 0 ]; then

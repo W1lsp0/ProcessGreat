@@ -10,6 +10,31 @@ PID_FILE="$MODDIR/service.pid"
 MODULE_PROP="$MODDIR/module.prop"
 CHECK_INTERVAL=2
 
+# 兼容仅提供 policyN/cpufreq 的内核。优先使用 cpuN/cpufreq，找不到时按
+# related_cpus / affected_cpus 解析对应 policy，避免安装阶段能探测、运行阶段却写不到节点。
+cpu_policy_path() {
+    local core="$1" p list token lo hi
+    local direct="/sys/devices/system/cpu/cpu$core/cpufreq"
+    [ -d "$direct" ] && { echo "$direct"; return 0; }
+    for p in /sys/devices/system/cpu/cpufreq/policy*; do
+        [ -d "$p" ] || continue
+        for list in "$p/related_cpus" "$p/affected_cpus"; do
+            [ -r "$list" ] || continue
+            for token in $(cat "$list" 2>/dev/null); do
+                case "$token" in
+                    *-*)
+                        lo=${token%-*}; hi=${token#*-}
+                        case "$lo:$hi" in *[!0-9:]*|'') continue ;; esac
+                        [ "$core" -ge "$lo" ] 2>/dev/null && [ "$core" -le "$hi" ] 2>/dev/null && { echo "$p"; return 0; }
+                        ;;
+                    "$core") echo "$p"; return 0 ;;
+                esac
+            done
+        done
+    done
+    echo "$direct"
+}
+
 
 # 避免上次开机留下的 PID 被其他应用复用。可用时用内核锁消除并发启动窗口。
 if command -v flock >/dev/null 2>&1; then
@@ -234,7 +259,7 @@ write_cluster_min() {
     # v14.1：最低频率 0 / 空 = 无限制 —— 交回本核原厂最低（cpuinfo_min_freq）；档位与单值选择路径均不产生最小值
     case "$target_min" in ''|*[!0-9]*) target_min=0 ;; esac
     for core in $cores; do
-        CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+        CPU_PATH=$(cpu_policy_path "$core")
         local v="$target_min"
         if [ "$v" -le 0 ]; then
             v=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
@@ -248,7 +273,7 @@ release_cluster_min() {
     local cores="$1"
     local CPU_PATH=""
     for core in $cores; do
-        CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+        CPU_PATH=$(cpu_policy_path "$core")
         local v=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
         [ -z "$v" ] && v=0
         write_freq_with_verify "$CPU_PATH/scaling_min_freq" "$v"
@@ -351,7 +376,8 @@ suppress_release_cpu() {
         local fcore=$(echo "$cores" | awk '{print $1}')
         if [ -n "$fcore" ]; then
             if [ "$tmax" -le 0 ]; then
-                tmax=$(cat "/sys/devices/system/cpu/cpu$fcore/cpufreq/cpuinfo_max_freq" 2>/dev/null)
+                local fpath=$(cpu_policy_path "$fcore")
+                tmax=$(cat "$fpath/cpuinfo_max_freq" 2>/dev/null)
                 case "$tmax" in ''|*[!0-9]*) tmax=0 ;; esac
             fi
             if [ "$tmax" -gt 0 ]; then
@@ -359,7 +385,7 @@ suppress_release_cpu() {
                 case "$final" in ''|*[!0-9]*) final="$tmax" ;; esac
                 [ "$final" -le 0 ] && final="$tmax"
                 for core in $cores; do
-                    write_freq_with_verify "/sys/devices/system/cpu/cpu$core/cpufreq/scaling_max_freq" "$final"
+                    write_freq_with_verify "$(cpu_policy_path "$core")/scaling_max_freq" "$final"
                 done
             fi
         fi
@@ -420,7 +446,7 @@ apply_suppress() {
     case "$top_max" in ''|*[!0-9]*) top_max=0 ;; esac
     local first_core=$(echo "$top_cores" | awk '{print $1}')
     [ -z "$first_core" ] && return 0
-    local CPUPATH="/sys/devices/system/cpu/cpu$first_core/cpufreq"
+    local CPUPATH=$(cpu_policy_path "$first_core")
     # 当前模式上限未设最高（0 / 空）= 该模式不限频，以本机原厂最高作为压制基准
     #   （与 apply_game_mode 未设游戏档上限时写 cpuinfo_max_freq 的口径一致）
     if [ "$top_max" -le 0 ]; then
@@ -514,7 +540,7 @@ apply_suppress() {
     SUPPRESS_LAST_BASE=$top_max
     if [ "$level" != "$SUPPRESS_LAST_LEVEL" ] || [ "$target" != "$SUPPRESS_LAST_TARGET" ]; then
         for core in $top_cores; do
-            write_freq_with_verify "/sys/devices/system/cpu/cpu$core/cpufreq/scaling_max_freq" "$target"
+            write_freq_with_verify "$(cpu_policy_path "$core")/scaling_max_freq" "$target"
         done
         local _first_act=0
         [ -z "$SUPPRESS_LAST_LEVEL" ] && _first_act=1
@@ -684,11 +710,11 @@ suppress_max_verify_write() {
     case "$_want" in ''|*[!0-9]*) return 0 ;; esac
     local _first=$(echo "$_cores" | awk '{print $1}')
     [ -z "$_first" ] && return 0
-    local _cur=$(cat "/sys/devices/system/cpu/cpu$_first/cpufreq/scaling_max_freq" 2>/dev/null | tr -d ' \r\n')
+    local _cur=$(cat "$(cpu_policy_path "$_first")/scaling_max_freq" 2>/dev/null | tr -d ' \r\n')
     case "$_cur" in ''|*[!0-9]*) return 0 ;; esac
     [ "$_cur" = "$_want" ] && return 0
     for _c in $_cores; do
-        write_freq_with_verify "/sys/devices/system/cpu/cpu$_c/cpufreq/scaling_max_freq" "$_want"
+        write_freq_with_verify "$(cpu_policy_path "$_c")/scaling_max_freq" "$_want"
     done
     return 0
 }
@@ -789,15 +815,18 @@ verify_sched_param() {
 apply_normal_mode() {
     local trigger_pkg="$1"
     local force="$2"
+    local quiet="$3"
     local mode_name="日常限频"
     local current_mode=$(cat "$STATE_FILE" 2>/dev/null)
     if [ "$force" != "1" ] && [ "$current_mode" = "normal" ]; then
         return 0
     fi
-    if [ -n "$trigger_pkg" ]; then
-        write_service_log "切换到$mode_name模式 (由应用 $trigger_pkg 触发)"
-    else
-        write_service_log "切换到$mode_name模式"
+    if [ "$quiet" != "1" ]; then
+        if [ -n "$trigger_pkg" ]; then
+            write_service_log "切换到$mode_name模式 (由应用 $trigger_pkg 触发)"
+        else
+            write_service_log "切换到$mode_name模式"
+        fi
     fi
     local i=0
     while [ $i -lt $CLUSTER_COUNT ]; do
@@ -809,7 +838,7 @@ apply_normal_mode() {
             final_max=$(get_nearest_freq $i "$target_max")
         fi
         for core in $cores; do
-            CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+            CPU_PATH=$(cpu_policy_path "$core")
             write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
         done
         write_cluster_min $i
@@ -833,24 +862,25 @@ apply_normal_mode() {
     # v14.1：脱离游戏模式 —— 清除当前游戏触发应用记录
     : > "$MODDIR/current_game_pkg" 2>/dev/null
     update_description "$mode_name"
-    write_service_log "$mode_name模式应用完成，仅设置频率上限，原生调度无任何干扰"
+    [ "$quiet" != "1" ] && write_service_log "$mode_name模式应用完成，仅设置频率上限，原生调度无任何干扰"
 }
 
 apply_game_mode() {
     local trigger_pkg="$1"
     local force="$2"
+    local quiet="$3"
     local current_mode=$(cat "$STATE_FILE" 2>/dev/null)
     if [ "$force" != "1" ] && [ "$current_mode" = "game" ]; then
         return 0
     fi
-    write_service_log "切换到游戏模式 (由应用 $trigger_pkg 触发)"
+    [ "$quiet" != "1" ] && write_service_log "切换到游戏模式 (由应用 $trigger_pkg 触发)"
     local game_limited=0
     local i=0
     while [ $i -lt $CLUSTER_COUNT ]; do
         eval "cores=\$CLUSTER_${i}_CORES"
         eval "target_game_max=\$CLUSTER_${i}_GAME_MAX"
         local first_core=$(echo "$cores" | awk '{print $1}')
-        local CPU_PATH="/sys/devices/system/cpu/cpu$first_core/cpufreq"
+        local CPU_PATH=$(cpu_policy_path "$first_core")
         local max_freq=""
         case "$target_game_max" in ''|0|*[!0-9]*) target_game_max=0 ;; esac
         if [ "$target_game_max" -gt 0 ]; then
@@ -861,7 +891,7 @@ apply_game_mode() {
         fi
         [ -z "$max_freq" ] && { i=$((i+1)); continue; }
         for core in $cores; do
-            CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+            CPU_PATH=$(cpu_policy_path "$core")
             write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$max_freq"
         done
         release_cluster_min "$cores"
@@ -919,7 +949,7 @@ apply_game_mode() {
                     final_gpu_max=$game_gpu_max
                 fi
                 [ "$final_gpu_max" -gt 0 ] && game_limited=1
-                write_service_log "游戏白名单档 GPU 上限：$game_gpu_max → 实际生效 $final_gpu_max"
+                [ "$quiet" != "1" ] && write_service_log "游戏白名单档 GPU 上限：$game_gpu_max → 实际生效 $final_gpu_max"
             fi
             write_freq_with_verify "$GPU_PATH/force_clk_level" 0
             write_freq_with_verify "$GPU_PATH/power_scale" 100
@@ -935,15 +965,16 @@ apply_game_mode() {
     fi
     if [ "$game_limited" = "1" ]; then
         update_description "游戏模式（游戏白名单档限频）"
-        write_service_log "游戏模式应用完成，已按游戏白名单档限制最高频率（最低频率保持原生），调度无干扰"
+        [ "$quiet" != "1" ] && write_service_log "游戏模式应用完成，已按游戏白名单档限制最高频率（最低频率保持原生），调度无干扰"
     else
         update_description "游戏模式（限频已解除）"
-        write_service_log "游戏模式应用完成，已完全恢复原生频率范围，调度无任何干扰"
+        [ "$quiet" != "1" ] && write_service_log "游戏模式应用完成，已完全恢复原生频率范围，调度无任何干扰"
     fi
 }
 
 apply_custom_mode() {
     local pkg="$1"
+    local quiet="$3"
     local current_mode=$(cat "$STATE_FILE" 2>/dev/null)
     local current_pkg=$(cat "$MODDIR/current_custom_pkg" 2>/dev/null)
     if [ "$2" != 1 ] && [ "$current_mode" = "custom" ] && [ "$current_pkg" = "$pkg" ]; then
@@ -951,7 +982,7 @@ apply_custom_mode() {
     fi
     local config_line=$(printf '%s\n' "$CUSTOM_CONFIG" | awk -v p="$pkg" '$1==p {print; exit}')
     if [ -z "$config_line" ]; then
-        apply_normal_mode "$pkg"
+        apply_normal_mode "$pkg" "$2" "$quiet"
         return 0
     fi
     local c0_max=$(echo "$config_line" | awk '{print $2}')
@@ -960,7 +991,15 @@ apply_custom_mode() {
     local c3_max=$(echo "$config_line" | awk '{print $5}')
     local gpu_max=$(echo "$config_line" | awk '{print $6}')
     local comment=$(echo "$config_line" | sed 's/^[^#]*#//' | xargs)
-    write_service_log "切换到自定义限频模式 (由应用 $pkg 触发) | 注释：$comment"
+    for custom_value in "$c0_max" "$c1_max" "$c2_max" "$c3_max" "$gpu_max"; do
+        case "$custom_value" in ''|*[!0-9]*)
+            write_service_log "自定义限频配置无效，已回落日常限频：$pkg"
+            apply_normal_mode "$pkg" 1 "$quiet"
+            return 0
+            ;;
+        esac
+    done
+    [ "$quiet" != "1" ] && write_service_log "切换到自定义限频模式 (由应用 $pkg 触发) | 注释：$comment"
     local i=0
     while [ $i -lt $CLUSTER_COUNT ]; do
         eval "cores=\$CLUSTER_${i}_CORES"
@@ -974,7 +1013,7 @@ apply_custom_mode() {
             final_max=$(get_nearest_freq $i "$target_max")
         fi
         for core in $cores; do
-            CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+            CPU_PATH=$(cpu_policy_path "$core")
             write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$final_max"
         done
         release_cluster_min "$cores"
@@ -1022,7 +1061,7 @@ apply_custom_mode() {
     local display_mode="自定义限频: $comment"
     [ -z "$comment" ] && display_mode="自定义限频"
     update_description "$display_mode"
-    write_service_log "自定义限频模式应用完成，仅设置频率上限，原生调度无任何干扰"
+    [ "$quiet" != "1" ] && write_service_log "自定义限频模式应用完成，仅设置频率上限，原生调度无任何干扰"
 }
 
 # ==================== v14.1：强制解除 = 全部原厂（CPU / GPU / 调度器）====================
@@ -1057,7 +1096,7 @@ apply_unlock_mode() {
     while [ $i -lt $CLUSTER_COUNT ]; do
         eval "cores=\$CLUSTER_${i}_CORES"
         for core in $cores; do
-            CPU_PATH="/sys/devices/system/cpu/cpu$core/cpufreq"
+            CPU_PATH=$(cpu_policy_path "$core")
             local hw_max=$(cat "$CPU_PATH/cpuinfo_max_freq" 2>/dev/null)
             local hw_min=$(cat "$CPU_PATH/cpuinfo_min_freq" 2>/dev/null)
             [ -n "$hw_max" ] && write_freq_with_verify "$CPU_PATH/scaling_max_freq" "$hw_max"
@@ -1313,7 +1352,7 @@ if [ -f "$STATE_FILE" ]; then
             ;;
         custom)
             current_pkg=$(cat "$MODDIR/current_custom_pkg" 2>/dev/null)
-            comment=$(grep "^$current_pkg " "$MODDIR/game_custom.conf" 2>/dev/null | sed 's/^[^#]*#//' | xargs)
+            comment=$(printf '%s\n' "$CUSTOM_CONFIG" | awk -v p="$current_pkg" '$1==p {sub(/^[^#]*#/, ""); sub(/^[[:space:]]+/, ""); print; exit}')
             if [ -n "$comment" ]; then
                 update_description "自定义限频: $comment"
             else
@@ -1394,6 +1433,8 @@ while true; do
     if [ "$GAME_RECHECK_TURNS" -gt 0 ] && [ $((LOOP_TURNS % GAME_RECHECK_TURNS)) -eq 0 ]; then
         RECHECK_NOW=1
     fi
+    RECHECK_QUIET=0
+    [ "$RECHECK_NOW" = "1" ] && RECHECK_QUIET=1
 
     # v14.1：unlock（全部原厂）为手动强制态 —— 主循环不再自动切档，保持到用户主动「恢复日常限频」
     if [ "$CUR_MODE" = "unlock" ]; then
@@ -1415,16 +1456,16 @@ while true; do
             # R3.1：命中白名单 → 立即进入游戏模式（不受“变化才判定”限制，抖动计数清零）
             EXIT_HIT_LAST=""
             EXIT_HIT_COUNT=0
-            if [ "$CUR_MODE" != "game" ] || [ "$TOP_PKG" != "$CUR_GAME_PKG" ]; then
+            if [ "$CUR_MODE" != "game" ] || [ "$TOP_PKG" != "$CUR_GAME_PKG" ] || [ "$RECHECK_NOW" = "1" ]; then
                 write_service_log "判定结果：最终状态=game｜命中包=$TOP_PKG｜来源=$(source_of "$TOP_PKG")｜候选包=${TOP_CANDIDATES# }"
-                apply_game_mode "$TOP_PKG" 1
+                apply_game_mode "$TOP_PKG" 1 "$RECHECK_QUIET"
             fi
         elif [ "$PKG_CLASS" = "custom" ]; then
             EXIT_HIT_LAST=""
             EXIT_HIT_COUNT=0
-            if [ "$CUR_MODE" != "custom" ] || [ "$TOP_PKG" != "$CUR_CUSTOM_PKG" ]; then
+            if [ "$CUR_MODE" != "custom" ] || [ "$TOP_PKG" != "$CUR_CUSTOM_PKG" ] || [ "$RECHECK_NOW" = "1" ]; then
                 write_service_log "判定结果：最终状态=custom｜命中包=$TOP_PKG｜来源=$(source_of "$TOP_PKG")"
-                apply_custom_mode "$TOP_PKG"
+                apply_custom_mode "$TOP_PKG" 1 "$RECHECK_QUIET"
             fi
         else
             # 非白名单 / 非自定义应用
@@ -1446,8 +1487,10 @@ while true; do
                     EXIT_HIT_LAST=""
                     EXIT_HIT_COUNT=0
                 fi
-            elif [ "$PKG_CHANGED" = "1" ] || { [ "$RECHECK_NOW" = "1" ] && [ "$CUR_MODE" = "normal" ]; }; then
+            elif [ "$PKG_CHANGED" = "1" ]; then
                 apply_normal_mode "$TOP_PKG"
+            elif [ "$RECHECK_NOW" = "1" ] && [ "$CUR_MODE" = "normal" ]; then
+                apply_normal_mode "$TOP_PKG" 1 1
             fi
         fi
         TOP_PKG_LAST="$TOP_PKG"

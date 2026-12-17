@@ -168,7 +168,7 @@
     </div>
     <nav class="pg-switch" aria-label="功能切换"><a href="index.html"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3M19 9h3m-3 6h3"/></svg>线程优化</a><a href="frequency.html" aria-current="page"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>动态限频</a></nav>
  </header>
- <nav class="tabs" aria-label="页面"><button class="tab active" id="tab-apps" onclick="switchTab('apps')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3m4 0h9M4 16h9m4 0h3M7 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>调度器</button><button class="tab" id="tab-freq" onclick="switchTab('freq')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>全局限频</button><button class="tab" id="tab-games" onclick="switchTab('games')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h8q4 0 5 6t-1 7q-1 1-5-3H9q-4 4-5 3-2-1-1-7t5-6zM6 11h4m-2-2v4m7-1h.1m2-2h.1"/></svg>白名单</button><button class="tab" id="tab-custom" onclick="switchTab('custom')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.9 5.9 6.6 1-4.8 4.6 1.2 6.5-5.9-3.1L6.1 21l1.2-6.5-4.8-4.6 6.6-1z"/></svg>自定义</button><button class="tab" id="tab-status" onclick="switchTab('status')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>状态</button></nav>
+ <nav class="tabs" role="tablist" aria-label="页面"><button type="button" role="tab" aria-selected="true" class="tab active" id="tab-apps" onclick="switchTab('apps')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3m4 0h9M4 16h9m4 0h3M7 8a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 16a2 2 0 1 0 4 0 2 2 0 1 0-4 0"/></svg>调度器</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-freq" onclick="switchTab('freq')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a10 10 0 1 1 16 0H4zM12 15l5-6M6 12h1M12 6v1"/></svg>全局限频</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-games" onclick="switchTab('games')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h8q4 0 5 6t-1 7q-1 1-5-3H9q-4 4-5 3-2-1-1-7t5-6zM6 11h4m-2-2v4m7-1h.1m2-2h.1"/></svg>白名单</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-custom" onclick="switchTab('custom')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.9 5.9 6.6 1-4.8 4.6 1.2 6.5-5.9-3.1L6.1 21l1.2-6.5-4.8-4.6 6.6-1z"/></svg>自定义</button><button type="button" role="tab" aria-selected="false" class="tab" id="tab-status" onclick="switchTab('status')"><svg class="pg-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>状态</button></nav>
  <span hidden id="bdg-games"></span><span hidden id="bdg-custom"></span>
 <div class="page active" id="page-apps">
   <h2>调度器</h2>
@@ -348,7 +348,7 @@
   <button class="btn berr" onclick="batchRemoveAll()">移除配置</button>
 </div>
 
-<div class="mov" id="customDialogModal" onclick="closeCustomDialog(event)">
+<div class="mov" id="customDialogModal" role="dialog" aria-modal="true" aria-labelledby="cdTitle" aria-describedby="cdMsg" tabindex="-1" aria-hidden="true" onclick="closeCustomDialog(event)">
   <div class="modal" style="max-width: 320px; text-align: center;">
     <div class="mtitle" id="cdTitle"></div>
     <div class="msub" id="cdMsg"></div>
@@ -359,7 +359,7 @@
   </div>
 </div>
 
-<div class="mov" id="customFreqModal" onclick="if(event.target.id==='customFreqModal') closeCustomModal()">
+<div class="mov" id="customFreqModal" role="dialog" aria-modal="true" aria-labelledby="cmTitle" tabindex="-1" aria-hidden="true" onclick="if(event.target.id==='customFreqModal') closeCustomModal()">
   <div class="modal">
     <div class="mtitle" id="cmTitle">添加自定义限频</div>
     <div class="msub">下拉框已动态读取硬件支持的频率档位<br>选择 0 表示该项不额外限制（跟随日常限频）</div>
@@ -560,6 +560,12 @@ async function loadModConf() {
     }
     if(!modConf.GPU_MAX) modConf.GPU_MAX = modConf.gpu_max || '';
     if(!hwConf.GPU_AVAIL_FREQS) hwConf.GPU_AVAIL_FREQS = hwConf.GPU_FREQS || '';
+}
+
+// 安装阶段已缓存每个集群实际对应的 cpufreq policy。policy-only 内核没有 cpuN/cpufreq，旧设备则继续使用兼容回退路径。
+function cpuPathForCore(core, clusterIndex) {
+    const cached = String(hwConf[`CLUSTER_${clusterIndex}_CPU_PATH`] || '').trim();
+    return cached || `/sys/devices/system/cpu/cpu${core}/cpufreq`;
 }
 
 async function loadGameList() {
@@ -1357,7 +1363,7 @@ async function applyFreq() {
         }
         // 写入顺序：先最高后最低；最低为 0 时运行时取该核 cpuinfo_min_freq，避免写入非法 0
         cores.forEach(c => {
-            const dir = `/sys/devices/system/cpu/cpu${c}/cpufreq`;
+            const dir = cpuPathForCore(c, i);
             const minCmd = (targetMin !== null && targetMin > 0)
                 ? `echo ${targetMin} > ${dir}/scaling_min_freq`
                 : `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
@@ -1476,7 +1482,7 @@ async function applyDefaultTier(kind, tier) {
             const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
             if (!cores.length) cores.push(i === 0 ? 0 : 6);
             cores.forEach(core => {
-                const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                const dir = cpuPathForCore(core, i);
                 // v14.1：最低无限制同步生效 —— scaling_min_freq 交回本核原厂最低（cpuinfo_min_freq）
                 const nm = `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
                 cmds.push(`chmod 644 ${dir}/scaling_min_freq ${dir}/scaling_max_freq 2>/dev/null; echo ${c.val} > ${dir}/scaling_max_freq; ${nm}`);
@@ -1500,7 +1506,7 @@ async function applyDefaultTier(kind, tier) {
                 const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
                 if (!cores.length) cores.push(i === 0 ? 0 : 6);
                 cores.forEach(core => {
-                    const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                    const dir = cpuPathForCore(core, i);
                     const nm = `NM=$(cat ${dir}/cpuinfo_min_freq 2>/dev/null); [ -n "$NM" ] && echo $NM > ${dir}/scaling_min_freq`;
                     gcmds.push(`chmod 644 ${dir}/scaling_min_freq ${dir}/scaling_max_freq 2>/dev/null; echo ${c.val} > ${dir}/scaling_max_freq; ${nm}`);
                 });
@@ -1540,7 +1546,7 @@ async function resetGameTier() {
             const cores = (modConf[`CLUSTER_${i}_CORES`] || '').split(/[\s,]+/).filter(Boolean);
             if (!cores.length) cores.push(i === 0 ? 0 : 6);
             cores.forEach(core => {
-                const dir = `/sys/devices/system/cpu/cpu${core}/cpufreq`;
+                const dir = cpuPathForCore(core, i);
                 cmds.push(`chmod 644 ${dir}/scaling_max_freq 2>/dev/null; MX=$(cat ${dir}/cpuinfo_max_freq 2>/dev/null); [ -n "$MX" ] && echo $MX > ${dir}/scaling_max_freq`);
             });
         }
@@ -2396,7 +2402,7 @@ async function checkStatus() {
     for(let i=0; i<clusterCount; i++) {
         const coresStr = modConf[`CLUSTER_${i}_CORES`] || '';
         const firstCore = coresStr.split(/[\s,]+/).filter(Boolean)[0] || (i===0?0:6);
-        const cPath = `/sys/devices/system/cpu/cpu${firstCore}/cpufreq`;
+        const cPath = cpuPathForCore(firstCore, i);
         const rCurMax = (await execShell(`cat ${cPath}/scaling_max_freq 2>/dev/null`)).out.trim() || '';
         const rCurMin = (await execShell(`cat ${cPath}/scaling_min_freq 2>/dev/null`)).out.trim() || '';
         const rHwMin = (await execShell(`cat ${cPath}/cpuinfo_min_freq 2>/dev/null || cat ${cPath}/scaling_min_freq 2>/dev/null`)).out.trim() || '';
