@@ -483,7 +483,8 @@ suppress_release_cpu() {
 apply_suppress() {
     # v14.1：压制生效范围 = 日常限频（state=normal）+ 游戏白名单期（state=game）；
     #   其余模式（unlock / custom / restore 等）/ 开关关闭 / 开启前置不满足 → 不压制（仅清一次运行痕迹）
-    local _st=$(cat "$STATE_FILE" 2>/dev/null)
+    local _st="$1"
+    [ -n "$_st" ] || _st=$(cat "$STATE_FILE" 2>/dev/null)
     local _st_ok=0
     case "$_st" in normal|game) _st_ok=1 ;; esac
     local _pre=1
@@ -1664,14 +1665,14 @@ while true; do
 
     # v14.1：性能压制（仅 CPU）—— 每轮按当前模式与负载维护压制状态
     #   压制生效范围：日常限频（state=normal）+ 游戏白名单期（state=game），压制基准随模式取日用档 / 游戏档上限
-    apply_suppress
+    apply_suppress "$CUR_MODE"
 
     # v14.1：软化值校验覆盖日常限频与游戏白名单期（两态下 apply_suppress 均保持软化值，失配时可补写）
     SYSFS_VERIFY_TURNS=$((SYSFS_VERIFY_TURNS + 1))
     _verify_interval="${SYSFS_VERIFY_INTERVAL:-5}"
     case "$_verify_interval" in ''|*[!0-9]*|0) _verify_interval=5 ;; esac
     if [ "$CONFIG_RELOADED" = "1" ] || [ "$SYSFS_VERIFY_TURNS" -ge "$_verify_interval" ]; then
-        case "$(cat "$STATE_FILE" 2>/dev/null)" in
+        case "$CUR_MODE" in
             normal|game)
                 # 压制软化开启时由 suppress_rate_sync 单独复核，避免同一轮重复读取节点。
                 if [ "$PERF_SUPPRESS" != "1" ] || [ "$SUPPRESS_RATE_ACTIVE" != "1" ]; then
