@@ -620,9 +620,10 @@ apply_suppress() {
         [ "$diff" -le "$thr" ] && target="$SUPPRESS_LAST_TARGET"
     fi
 
-    SUPPRESS_LAST_BASE=$top_max
+    local _base_changed=0
+    [ "$top_max" != "$SUPPRESS_LAST_BASE" ] && _base_changed=1
     local _target_changed=0
-    if [ "$level" != "$SUPPRESS_LAST_LEVEL" ] || [ "$target" != "$SUPPRESS_LAST_TARGET" ]; then
+    if [ "$_base_changed" = "1" ] || [ "$level" != "$SUPPRESS_LAST_LEVEL" ] || [ "$target" != "$SUPPRESS_LAST_TARGET" ]; then
         _target_changed=1
         write_cpu_nodes_for_cores "$top_cores" "scaling_max_freq" "$target"
         local _first_act=0
@@ -637,6 +638,7 @@ apply_suppress() {
             write_service_log "性能压制：${level}（负载估计 ${load_v}）→ 最高性能集群上限 ${target}Hz"
         fi
     fi
+    SUPPRESS_LAST_BASE=$top_max
     # v14.1：【软化未真正生效根因修复】原实现只在 level=low|mid 时才保持软化值，而 level=off 同时
     #   覆盖了两种「压制会话仍成立、仅本轮不压上限」的情形：
     #     ① 高负载放行（负载估计 ≥ SUPPRESS_LOAD_MID）：压制仍在生效，只是这一轮不压低上限；
@@ -798,12 +800,16 @@ suppress_max_verify_write() {
     local _want="$2"
     [ -z "$_cores" ] && return 0
     case "$_want" in ''|*[!0-9]*) return 0 ;; esac
-    local _first=$(echo "$_cores" | awk '{print $1}')
-    [ -z "$_first" ] && return 0
-    local _cur=$(cat "$(cpu_policy_path "$_first")/scaling_max_freq" 2>/dev/null | tr -d ' \r\n')
-    case "$_cur" in ''|*[!0-9]*) return 0 ;; esac
-    [ "$_cur" = "$_want" ] && return 0
-    write_cpu_nodes_for_cores "$_cores" "scaling_max_freq" "$_want"
+    local _c _path _cur _seen=" "
+    for _c in $_cores; do
+        _path=$(cpu_policy_path "$_c" 2>/dev/null)
+        [ -n "$_path" ] || continue
+        case "$_seen" in *" $_path "*) continue ;; esac
+        _seen="$_seen$_path "
+        _cur=$(cat "$_path/scaling_max_freq" 2>/dev/null | tr -d ' \r\n')
+        case "$_cur" in ''|*[!0-9]*) continue ;; esac
+        [ "$_cur" = "$_want" ] || write_freq_with_verify "$_path/scaling_max_freq" "$_want"
+    done
     return 0
 }
 
@@ -966,6 +972,9 @@ apply_game_mode() {
     if [ "$force" != "1" ] && [ "$current_mode" = "game" ]; then
         return 0
     fi
+    # 新游戏会话不要复用上一会话的白名单存活缓存。
+    WHITELIST_ALIVE_LAST_TURN=-999
+    WHITELIST_ALIVE_CACHE=0
     [ "$quiet" != "1" ] && write_service_log "切换到游戏模式 (由应用 $trigger_pkg 触发)"
     local game_limited=0
     local i=0
